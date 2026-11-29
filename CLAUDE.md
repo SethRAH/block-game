@@ -36,8 +36,13 @@ The single most important rule. Three layers:
 - **`src/pwa/`** — local persistence (localStorage). The service worker and
   manifest come from vite-plugin-pwa (`vite.config.ts`), not from code here.
 
-Shipped today: endless mode only. Levels/stages are the planned next step (level
-generation is in core; the level UI isn't built yet); see `docs/design.md` ("Status").
+Shipped today: the level map with stages of 5 levels, and endless mode as "Free
+play"; see `docs/design.md` ("Status"). The app plays levels from a table
+PRE-GENERATED at build time (`src/core/prebuilt-levels.json`, read by
+`src/core/prebuilt.ts`); `createLevel` is too slow for a tap, so never call it
+from `ui/` or `pwa/`. After changing level generation (and bumping
+`LEVEL_GEN_VERSION`), run `npm run levels` and commit the regenerated table;
+`tests/prebuilt.test.ts` fails until you do.
 
 Why: the design doc (`docs/design.md`) makes three promises that are only enforceable if the logic is
 isolated and tested (see `tests/invariants.test.ts`):

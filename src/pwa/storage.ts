@@ -245,3 +245,48 @@ export function loadSave(): SaveData {
 export function writeSave(data: SaveData): void {
   writeJson(PROGRESS_KEY, data); // a no-op failure: play continues without persistence
 }
+
+// ── Small UI preferences (additive; plain strings, validated by the caller) ─
+
+/** The chosen block color theme's id (a reward id from `SaveData.unlocked`). */
+export const THEME_KEY = 'block-game:theme:v1';
+/** Which screen was open, so reopening the app returns there. */
+export const SCREEN_KEY = 'block-game:screen:v1';
+
+function readString(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeString(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Storage unavailable: the preference just isn't remembered.
+  }
+}
+
+/** The chosen theme id, or `null`. Unchecked: the UI falls back if unknown. */
+export function loadThemeChoice(): string | null {
+  return readString(THEME_KEY);
+}
+
+export function saveThemeChoice(id: string): void {
+  writeString(THEME_KEY, id);
+}
+
+/** The screens the app can reopen on. */
+export type Screen = 'map' | 'level' | 'endless';
+
+/** The last open screen; anything unknown → the map. */
+export function loadScreen(): Screen {
+  const s = readString(SCREEN_KEY);
+  return s === 'level' || s === 'endless' ? s : 'map';
+}
+
+export function saveScreen(screen: Screen): void {
+  writeString(SCREEN_KEY, screen);
+}

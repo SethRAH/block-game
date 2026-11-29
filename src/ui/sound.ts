@@ -54,3 +54,13 @@ export function playClear(lines: number): void {
   const notes = Math.min(4, Math.max(1, lines));
   for (let i = 0; i < notes; i++) blip(520 * 1.26 ** i, 780 * 1.26 ** i, 120, 0.1, 0.06 + i * 0.07);
 }
+
+/** A short happy arpeggio for "Level done!". */
+export function playWin(): void {
+  [523, 659, 784, 1047].forEach((f, i) => blip(f, f * 1.01, 180, 0.1, 0.1 + i * 0.12));
+}
+
+/** A longer, calm arpeggio for the end of a stage. */
+export function playStageWin(): void {
+  [392, 523, 659, 784, 1047, 1319].forEach((f, i) => blip(f, f * 1.01, 260, 0.09, 0.1 + i * 0.16));
+}

@@ -2,9 +2,9 @@
 
 **Goal:** An ad-free, kid-friendly block puzzle game for a 6-year-old to replace ad-heavy mobile puzzle games. No ads, no accounts, no links out, no social features. Single player only.
 
-## Status (as of 2026-11-27)
-The prototype from "Next step" below has shipped as **endless mode**, live at
-https://sethrah.github.io/block-game/. What it does today:
+## Status (as of 2026-11-28)
+Levels and stages are built (PR C) on top of the endless prototype, live at
+https://sethrah.github.io/block-game/ once merged. What it does today:
 
 | Design point | Shipped behaviour |
 |---|---|
@@ -19,10 +19,15 @@ https://sethrah.github.io/block-game/. What it does today:
 | Game feel | A snap animation and synthesized click on placement. Cleared cells pop away in a wave with a short rising sound; more lines play more notes. `prefers-reduced-motion` is respected. |
 | Saving | The game and its full undo history are saved on the device (localStorage) after every move. A corrupt save starts a new game instead of crashing. |
 | PWA | Installable, full screen (`standalone`), works offline, updates automatically. |
+| Level map | Home screen. Stages of 5 levels on a winding path; the star total at the top, each level's best stars under it, a 🎁 per stage. Levels unlock in order. A win always returns here; the next level never auto-starts. Reopening the app returns to the screen it was on. |
+| Levels | 100 levels (20 stages), **pre-generated at build time** into `src/core/prebuilt-levels.json`, so a tap never runs the slow generator. Goal tiles are gold ★ tiles; the big HUD reads "★ N left". Undo is fresh per level and off once won; a small **Restart** (with confirm) restarts from the saved start board, even after a reload. "Swap pieces?" works as in endless. The level in progress and its undo history are saved after every move. |
+| Stars | 1–3 per win, never 0: 3 within 2×perfect+2 placements, 2 within 4×perfect+4, else 1 (swaps and undone moves don't count). Only the best per level is kept. |
+| Stage end + reward | A bigger, calm "Stage done!" and a new block **color theme** (a palette swap; stored cell colors never change). Seven reward themes for stages 1–7; later stages celebrate without a new theme. Themes are picked on the map. No streaks or nags. |
+| Free play | The endless game, from a button on the map. Its save is unchanged. |
 
-**Not built yet:**
-- **Levels and stages, the planned next step.** Level *generation* is now in core (`src/core/levels.ts`, no UI yet). Each level number gives the same seeded board: target lines holding goal tiles, nearly full, with holes cut as varied catalog shapes (bars, 2×2, L, T…). Every stage of 5 levels follows the same curve, counted in the moves a *perfect* player needs: L1 one line, 3 moves; L2 two lines, 4; L3 a row crossing a column, 5; L4 three lines, 6–7; L5 three lines with one gap that needs two pieces, 8–9. The first tray is fully scripted for L1–L3, partly for L4, and comes from the generator on L5; the goal-line help rises across the stage. Each next stage starts gentle again and is a little harder overall (wider shapes, a bit less generous). Every level is solvable: a perfect-player solver (`src/core/solver.ts`) wins it before it is kept, and a simulated young player (`src/core/playtest.ts`) playtests it so it doesn't drag. Tests check that perfect-play moves rise through every stage, that levels 1–30 (and 1–60) finish quickly for the simulated player (median ≤ 20 placements, ≤ 35 in 90% of runs), and pin the levels with golden snapshots. Still to build: the level map, goal tiles on screen, stars and celebrations.
-- Stage rewards, the level map, haptics, particles, bigger combo effects, full sound design, and theming.
+**Not built yet:** haptics, particles, bigger combo effects, full sound design, and other rewards (stickers, backgrounds).
+
+**How levels are generated:** level *generation* is in core (`src/core/levels.ts`). Each level number gives the same seeded board: target lines holding goal tiles, nearly full, with holes cut as varied catalog shapes (bars, 2×2, L, T…). Every stage of 5 levels follows the same curve, counted in the moves a *perfect* player needs: L1 one line, 3 moves; L2 two lines, 4; L3 a row crossing a column, 5; L4 three lines, 6–7; L5 three lines with one gap that needs two pieces, 8–9. The first tray is fully scripted for L1–L3, partly for L4, and comes from the generator on L5; the goal-line help rises across the stage. Each next stage starts gentle again and is a little harder overall (wider shapes, a bit less generous). Every level is solvable: a perfect-player solver (`src/core/solver.ts`) wins it before it is kept, and a simulated young player (`src/core/playtest.ts`) playtests it so it doesn't drag. Tests check that perfect-play moves rise through every stage, that levels 1–30 (and 1–60) finish quickly for the simulated player (median ≤ 20 placements, ≤ 35 in 90% of runs), and pin the levels with golden snapshots. The app does not run this generator while playing; it reads the pre-built table.
 
 The sections below are the original design (v0.1), kept as written. Notes in
 *italics* mark where the shipped prototype answers or differs from them.

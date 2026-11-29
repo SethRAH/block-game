@@ -20,6 +20,8 @@
  *   - serialize.ts  validate saved data back into a GameState
  *   - levels.ts     seeded level generation, solvable by construction
  *   - solver.ts     the perfect player that measures and proves each level
+ *   - prebuilt.ts   the PRE-GENERATED level table the app plays from (fast)
+ *   - stars.ts      stars (1–3) for a won level
  */
 export * from './game.ts';
 export { createRng } from './rng.ts';
@@ -40,3 +42,6 @@ export {
 export type { Level, LevelMove, LevelParams, LevelPosition } from './levels.ts';
 export { solveLevel } from './solver.ts';
 export type { SolverMove } from './solver.ts';
+export { LEVEL_COUNT, levelGen, playableLevel } from './prebuilt.ts';
+export type { PlayableLevel } from './prebuilt.ts';
+export { MAX_STARS, placementsIn, starsFor } from './stars.ts';
