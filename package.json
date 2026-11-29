@@ -14,7 +14,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "levels": "node --experimental-strip-types --no-warnings scripts/build-levels.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

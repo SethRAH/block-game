@@ -31,8 +31,23 @@ Endless mode, touch-first (built and tested Android/Chrome first):
 - The game, including its full undo history, is saved on the device after
   every move, so a reload or app switch picks up where you left off.
 
-Not built yet: levels and stages (the planned next step), rewards, haptics,
-particles, full sound design and theming. See [`docs/design.md`](docs/design.md).
+Levels and stages:
+
+- The game opens on a **level map**: stages of 5 levels along a path, with the
+  star total at the top and each level's best stars under it. Levels unlock in
+  order. Winning a level always goes back to the map; the next level never
+  starts on its own.
+- A level starts with gold **★ goal tiles**; clear their rows or columns to win.
+  The big counter shows how many are left. Undo is fresh for each level, and
+  **Restart** (with a confirm) starts the level over.
+- Winning earns 1–3 stars (3 for about twice the perfect-play moves or fewer).
+  Finishing a stage unlocks a new block **color theme**, which can be picked on
+  the map.
+- **Free play** on the map is the endless game, saved separately as before.
+- 100 levels ship, pre-generated at build time (`npm run levels`), so tapping a
+  level is instant.
+
+Not built yet: haptics, particles and full sound design. See [`docs/design.md`](docs/design.md).
 
 ## Install on a phone (PWA)
 
@@ -53,6 +68,7 @@ npm test            # unit tests (Vitest)
 npm run test:watch  # tests in watch mode
 npm run typecheck   # tsc --noEmit
 npm run build       # typecheck + production build to dist/
+npm run levels      # regenerate the shipped level table (after a generator change)
 npm run preview     # serve the production build locally
 ```
 
@@ -81,6 +97,8 @@ src/
     solver.ts      Perfect player: proves each level solvable, counts its moves
     playtest.ts    Simulated young player: keeps levels from dragging
     rng.ts         Seeded RNG (the only source of randomness)
+    prebuilt.ts    Reads the pre-generated level table (prebuilt-levels.json)
+    stars.ts       Stars (1–3) for a won level
   ui/        The only layer that touches the DOM: rendering, drag, animation, sound
   pwa/       Local persistence (localStorage)
   main.ts    Entry point

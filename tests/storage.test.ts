@@ -17,11 +17,17 @@ import {
   loadEndless,
   loadLevel,
   loadSave,
+  loadScreen,
+  loadThemeChoice,
   parseLevelSave,
   parseSaveData,
   PROGRESS_KEY,
   saveEndless,
   saveLevel,
+  saveScreen,
+  saveThemeChoice,
+  SCREEN_KEY,
+  THEME_KEY,
   totalStars,
   writeSave,
   type LevelSave,
@@ -314,5 +320,32 @@ describe('the endless save survives the levels update', () => {
     expect(() => saveLevel(levelSave(1))).not.toThrow();
     expect(() => writeSave(DEFAULT_SAVE)).not.toThrow();
     expect(() => clearLevel()).not.toThrow();
+  });
+});
+
+describe('UI preferences (theme choice, last screen)', () => {
+  it('round-trip under their own keys, leaving the game saves alone', () => {
+    saveThemeChoice('theme:candy');
+    saveScreen('level');
+    expect(loadThemeChoice()).toBe('theme:candy');
+    expect(loadScreen()).toBe('level');
+    expect([...store.data.keys()].sort()).toEqual([SCREEN_KEY, THEME_KEY].sort());
+  });
+
+  it('an unknown or missing screen falls back to the map', () => {
+    expect(loadScreen()).toBe('map');
+    store.data.set(SCREEN_KEY, 'settings');
+    expect(loadScreen()).toBe('map');
+  });
+
+  it('never throw when storage is unavailable', () => {
+    const fail = () => {
+      throw new Error('SecurityError');
+    };
+    (globalThis as { localStorage?: unknown }).localStorage = { getItem: fail, setItem: fail, removeItem: fail };
+    expect(loadThemeChoice()).toBeNull();
+    expect(loadScreen()).toBe('map');
+    expect(() => saveThemeChoice('x')).not.toThrow();
+    expect(() => saveScreen('endless')).not.toThrow();
   });
 });
