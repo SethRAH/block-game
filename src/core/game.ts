@@ -360,14 +360,42 @@ export function swapTray(state: GameState, gen: GeneratorOptions = {}): GameStat
 // ── Levels (additive) ────────────────────────────────────────────────────────
 
 /**
- * Version of the level GENERATOR. A level number must reproduce the exact same
- * level forever, so anything that would change a generated level (the
- * algorithm, its parameters, the piece catalog it draws from) must keep
- * existing level numbers identical — golden snapshots enforce this. A saved
- * in-progress level records the version it was generated with; a mismatch
- * means the save cannot be trusted to match its number and is discarded.
+ * Version of the level GENERATOR (the newest one). A level number must
+ * reproduce the exact same level forever, so anything that would change a
+ * generated level (the algorithm, its parameters, the piece catalog it draws
+ * from) must keep existing level numbers identical — golden snapshots enforce
+ * this. The pre-built level table is stamped with this version.
+ *
+ * A bump can be SCOPED to the levels it changes: see {@link levelGenVersion}.
  */
-export const LEVEL_GEN_VERSION = 2;
+export const LEVEL_GEN_VERSION = 3;
+
+/**
+ * Version history: each bump and the first level number whose content it
+ * changed. Levels below `firstLevel` are byte-identical to the previous
+ * version, so they keep the older version number.
+ *  • v2 (PR C): levels and stages — every level.
+ *  • v3: varied first level (L1) of each stage — levels 21 and up only, so
+ *    the levels she may already have played (1–20) are untouched.
+ */
+const LEVEL_GEN_HISTORY: ReadonlyArray<{ readonly version: number; readonly firstLevel: number }> = [
+  { version: 2, firstLevel: 1 },
+  { version: LEVEL_GEN_VERSION, firstLevel: 21 },
+];
+
+/**
+ * The generator version level `n` was last changed in: the newest
+ * {@link LEVEL_GEN_HISTORY} entry whose `firstLevel` is at or below `n`. A
+ * saved in-progress level records this; a mismatch means the save cannot be
+ * trusted to match its number and is discarded. So a scoped bump resets only
+ * saves of the levels it actually changed. (Levels from v3 on also opt in to
+ * that version's generation rules: see levels.ts.)
+ */
+export function levelGenVersion(n: number): number {
+  let v = 0;
+  for (const h of LEVEL_GEN_HISTORY) if (n >= h.firstLevel && h.version > v) v = h.version;
+  return v;
+}
 
 /**
  * True when the board holds no {@link GOAL} tile — every goal has been

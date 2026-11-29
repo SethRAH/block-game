@@ -15,6 +15,7 @@ import {
   isLevelComplete,
   LEVEL_GEN_VERSION,
   levelGenOptions,
+  levelGenVersion,
   levelParams,
   levelPosition,
   levelSeed,
@@ -23,8 +24,10 @@ import {
   PIECES,
   solveLevel,
   type Level,
+  type Piece,
 } from '../src/core/index.ts';
-import { findFullLines } from '../src/core/grid.ts';
+import { findFullLines, placements } from '../src/core/grid.ts';
+import { greedyAlwaysWins, playLevel, quantile } from '../src/core/playtest.ts';
 import { parseLevelSave } from '../src/pwa/storage.ts';
 import { cachedLevel, levelHash } from './helpers.ts';
 
@@ -88,6 +91,20 @@ function holeRegions(level: Level): Array<Array<{ r: number; c: number }>> {
     regions.push(region);
   }
   return regions;
+}
+
+/**
+ * Whether `piece` PLUGS hole `region`: placed somewhere on empty cells, its
+ * cells on the target lines are exactly that hole (anything else overhangs
+ * the empty board). A piece of the hole's own shape always does.
+ */
+function plugs(level: Level, piece: Piece, region: ReadonlyArray<{ r: number; c: number }>): boolean {
+  const onTarget = (r: number, c: number) => level.targets.rows.includes(r) || level.targets.cols.includes(c);
+  const want = new Set(region.map((p) => p.r * BOARD_SIZE + p.c));
+  return placements(level.start.board, piece).some(({ r, c }) => {
+    const on = piece.cells.map((p) => ({ r: r + p.r, c: c + p.c })).filter((p) => onTarget(p.r, p.c));
+    return on.length === want.size && on.every((p) => want.has(p.r * BOARD_SIZE + p.c));
+  });
 }
 
 /** Play a level's built-in perfect solution from its start. */
@@ -190,10 +207,10 @@ describe('levelPosition / levelParams', () => {
 describe('createLevel', () => {
   const levels: Level[] = Array.from({ length: LEVELS }, (_, i) => cachedLevel(i + 1));
 
-  it('is deterministic in the level number and stamped with LEVEL_GEN_VERSION', SLOW, () => {
-    for (const level of levels.slice(0, 15)) {
+  it('is deterministic in the level number and stamped with its levelGenVersion', SLOW, () => {
+    for (const level of [...levels.slice(0, 15), ...levels.slice(20, 26)]) {
       expect(createLevel(level.levelNumber)).toEqual(level);
-      expect(level.genVersion).toBe(LEVEL_GEN_VERSION);
+      expect(level.genVersion).toBe(levelGenVersion(level.levelNumber));
       expect(level.start.seed).toBe(levelSeed(level.levelNumber));
       const { stage, level: inStage } = levelPosition(level.levelNumber);
       expect(level.params).toEqual(levelParams(stage, inStage));
@@ -252,8 +269,8 @@ describe('createLevel', () => {
 
   it('the first tray holds at least `scripted` hole pieces (the rest come from the generator)', () => {
     for (const level of levels) {
-      const holeShapes = holeRegions(level).map(shapeKey);
-      const fits = level.start.tray.filter((p) => p && holeShapes.includes(shapeKey(p.cells))).length;
+      const regions = holeRegions(level);
+      const fits = level.start.tray.filter((p) => p && regions.some((g) => plugs(level, p, g))).length;
       expect(fits).toBeGreaterThanOrEqual(level.params.scripted);
       expect(level.start.tray.every((p) => p !== null)).toBe(true);
       expect(level.start.score).toBe(0);
@@ -304,11 +321,78 @@ describe('createLevel', () => {
   });
 });
 
+// ── Varied warm-ups (generator v3, levels 21 and up) ─────────────────────────
+
+describe('varied warm-ups: the first level of every stage from stage 5 on', () => {
+  const SHIPPED_STAGES = 20;
+  const warmUps = Array.from({ length: SHIPPED_STAGES - 4 }, (_, i) => createLevel((i + 4) * LEVELS_PER_STAGE + 1));
+  const lineOf = (l: Level) => (l.targets.rows.length > 0 ? `r${l.targets.rows[0]}` : `c${l.targets.cols[0]}`);
+  const holeShapes = (l: Level) => new Set(holeRegions(l).map(shapeKey));
+  const shapedPieces = (l: Level) => l.start.tray.filter((p) => p !== null && !holeShapes(l).has(shapeKey(p.cells)));
+
+  it('are stamped v3 and keep the L1 params (one line, 3 holes, fully scripted, 3 moves)', () => {
+    for (const l of warmUps) {
+      expect(l.genVersion, `level ${l.levelNumber}`).toBe(3);
+      expect(l.params).toEqual(levelParams(levelPosition(l.levelNumber).stage, 1));
+      expect(l.targets.rows.length + l.targets.cols.length).toBe(1);
+      expect(holeRegions(l)).toHaveLength(3);
+      expect(l.solution).toHaveLength(3);
+    }
+  });
+
+  it('walk over all 16 lines, rows and columns alternating, so no two share a line', () => {
+    const lines = warmUps.map(lineOf);
+    expect(new Set(lines).size).toBe(16);
+    for (let i = 1; i < lines.length; i++) expect(lines[i]![0], `level ${warmUps[i]!.levelNumber}`).not.toBe(lines[i - 1]![0]);
+  });
+
+  it('each tray has exactly one SHAPED piece (not a hole shape) and it plugs a hole', () => {
+    for (const l of warmUps) {
+      const shaped = shapedPieces(l);
+      expect(shaped, `level ${l.levelNumber}`).toHaveLength(1);
+      expect(holeRegions(l).some((g) => plugs(l, shaped[0]!, g)), `level ${l.levelNumber}`).toBe(true);
+    }
+    // ...and across the campaign they come from several families.
+    expect(new Set(warmUps.map((l) => familyOf(shapedPieces(l)[0]!.id))).size).toBeGreaterThanOrEqual(3);
+  });
+
+  it('stay easy: a greedy player wins in exactly 3 however she breaks ties', () => {
+    for (const l of warmUps) expect(greedyAlwaysWins(l.start, l.gen, 3), `level ${l.levelNumber}`).toBe(true);
+  });
+
+  // The anti-slog sims cover 1–60; this covers every shipped warm-up, held to
+  // a gentler bar than the design's (median <= 20, p90 <= 35): a warm-up
+  // should be quick even for a half-random player. Measured: median <= 7, p90 <= 22.
+  it('are quick for the simulated player (50% focus): median <= 10, p90 <= 25', () => {
+    const bad: string[] = [];
+    for (const l of warmUps) {
+      const runs = Array.from({ length: 60 }, (_, i) => playLevel(l.start, l.gen, 7_000_000 + l.levelNumber * 1_000 + i, 0.5));
+      const median = quantile(runs, 0.5);
+      const p90 = quantile(runs, 0.9);
+      if (median > 10 || p90 > 25) bad.push(`level ${l.levelNumber}: median ${median}, p90 ${p90}`);
+    }
+    expect(bad).toEqual([]);
+  }, SLOW.timeout);
+
+  it('levels 1-20 keep the v2 warm-up: version 2, every tray piece the exact shape of a hole', () => {
+    for (const n of [1, 6, 11, 16]) {
+      const l = cachedLevel(n);
+      expect(l.genVersion).toBe(2);
+      expect(shapedPieces(l), `level ${n}`).toEqual([]);
+    }
+  });
+});
+
 // ── Golden snapshots ─────────────────────────────────────────────────────────
 //
 // A level number must reproduce the SAME level forever (a saved level, or a
 // favorite she replays, must not silently change). These hashes pin every
 // field of createLevel(n) for n = 1..30.
+//
+// Levels 1–20 are FROZEN at their v2 hashes: she may have played them, and the
+// v3 bump was scoped to 21 and up (levelGenVersion in game.ts). Their pins
+// below are the v2 values unchanged; a later bump must scope itself the same
+// way (or be a deliberate, owner-approved change to early levels).
 //
 // If one fails, you changed level generation (the algorithm, levelParams, the
 // solver, the playtest filter, the generator, the piece catalog, the order of
@@ -318,20 +402,31 @@ describe('createLevel', () => {
 // this table by printing `levelHash(createLevel(n))` for n = 1..30 (helpers.ts),
 // and add the new aggregate hash in level-gen-edge.test.ts.
 
-const GOLDEN_VERSION = 2;
+const GOLDEN_VERSION = 3;
 
-const GOLDEN: readonly string[] = [
+/** Levels 1–20, generator v2: FROZEN (identical to the v2 pins). */
+const GOLDEN_1_20: readonly string[] = [
   '41d32700', 'e1abcf26', 'c17b65dc', '06601f41', 'ca477fe9', // 1–5
   'f634a90b', '1890df3f', '57ecd82b', 'f7281737', '0f5d8fa0', // 6–10
   '1f7b8b42', 'fb1e0352', 'cdc3a28f', 'c74831fb', '601db153', // 11–15
   '1e4df7f9', 'e6728c5a', '3a62903e', '9dfe4fdb', '043c06d5', // 16–20
-  '1a488789', 'a31cf8ae', '8ebab7dd', 'b8364830', '5be621cd', // 21–25
-  '4d878d6f', '872058c1', 'f2558bc5', 'c61ac9a8', '26f4658d', // 26–30
 ];
+
+/** Levels 21–30, generator v3 (under v2 they were 1a488789 … 26f4658d). */
+const GOLDEN_21_30: readonly string[] = [
+  'd3958053', '5e3dd361', 'd12e37b2', 'ad7ba9ed', '9d3bfd18', // 21–25
+  '68448bca', 'cb833960', 'd90b7f18', '2de0cd6b', 'c7dc3096', // 26–30
+];
+
+const GOLDEN: readonly string[] = [...GOLDEN_1_20, ...GOLDEN_21_30];
 
 describe('golden snapshots of levels 1–30', () => {
   it('the table is for the current LEVEL_GEN_VERSION', () => {
     expect(LEVEL_GEN_VERSION).toBe(GOLDEN_VERSION);
+  });
+
+  it('levels 1–20 are still version 2 (so their goldens and saves carry over)', () => {
+    for (let n = 1; n <= 20; n++) expect(cachedLevel(n).genVersion).toBe(2);
   });
 
   it('createLevel(1..30) matches the pinned hashes', () => {

@@ -7,7 +7,7 @@
  */
 import {
   isLevelComplete,
-  LEVEL_GEN_VERSION,
+  levelGenVersion,
   parseGameState,
   parseHistory,
   type GameState,
@@ -117,9 +117,10 @@ const LEVEL_KEY_RE = /^[1-9][0-9]*$/;
  * A level being played, saved after every move so a reload resumes it.
  *  • `levelNumber` — which level (1-based); with `genVersion` it identifies
  *                    the exact generated level.
- *  • `genVersion`  — the {@link LEVEL_GEN_VERSION} it was generated with. A
- *                    save from any other version is discarded (the level
- *                    starts fresh) rather than trusted.
+ *  • `genVersion`  — the {@link levelGenVersion} of its level number. A save
+ *                    from any other version is discarded (the level starts
+ *                    fresh) rather than trusted; a bump scoped to later
+ *                    levels keeps saves of earlier ones.
  *  • `start`       — the level's starting state, kept separately from
  *                    `history` so "restart level" works even after the
  *                    oldest undo steps were dropped to fit the storage quota.
@@ -136,14 +137,14 @@ export interface LevelSave {
 
 /**
  * Validate untrusted data into a {@link LevelSave}: shape, integer ranges,
- * `genVersion === LEVEL_GEN_VERSION`, and every game state through
+ * `genVersion === levelGenVersion(levelNumber)`, and every game state through
  * `parseGameState`. Anything unexpected → `null` (never throws).
  */
 export function parseLevelSave(x: unknown): LevelSave | null {
   if (!isRecord(x)) return null;
   const { levelNumber, genVersion, start, history } = x;
   if (!isIntIn(levelNumber, 1, MAX_LEVEL)) return null;
-  if (genVersion !== LEVEL_GEN_VERSION) return null;
+  if (genVersion !== levelGenVersion(levelNumber)) return null;
   if (!isRecord(history) || !Array.isArray(history.past) || history.past.length > MAX_LEVEL_UNDO) return null;
 
   const startState = parseGameState(start);

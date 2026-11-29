@@ -5,6 +5,7 @@ import {
   createHistory,
   GOAL,
   LEVEL_GEN_VERSION,
+  levelGenVersion,
   newGame,
   type GameState,
   type History,
@@ -139,7 +140,7 @@ function levelStart(): GameState {
 
 function levelSave(moves: number): LevelSave {
   const start = levelStart();
-  return { levelNumber: 7, genVersion: LEVEL_GEN_VERSION, start, history: playedHistory(moves, start) };
+  return { levelNumber: 7, genVersion: levelGenVersion(7), start, history: playedHistory(moves, start) };
 }
 
 const goalsOf = (s: GameState) => s.board.flatMap((v, i) => (v === GOAL ? [i] : []));
@@ -192,7 +193,8 @@ describe('level save (block-game:level:v1)', () => {
       'level',
       [plain],
       {},
-      { ...plain, genVersion: LEVEL_GEN_VERSION + 1 }, // a different generator version
+      { ...plain, genVersion: levelGenVersion(7) + 1 }, // a different generator version
+      { ...plain, genVersion: LEVEL_GEN_VERSION }, // the newest version, but level 7 was last changed in an older one
       { ...plain, genVersion: undefined },
       { ...plain, levelNumber: 0 },
       { ...plain, levelNumber: 1.5 },
