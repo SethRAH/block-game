@@ -14,7 +14,7 @@
 import {
   createHistory,
   LEVEL_COUNT,
-  LEVEL_GEN_VERSION,
+  levelGenVersion,
   newGame,
   placementsIn,
   playableLevel,
@@ -119,7 +119,7 @@ export function mount(root: HTMLElement): void {
     const ls: LevelSave =
       resumable(saved) && saved.levelNumber === n
         ? saved
-        : { levelNumber: n, genVersion: LEVEL_GEN_VERSION, start: level.start, history: createHistory(level.start) };
+        : { levelNumber: n, genVersion: levelGenVersion(n), start: level.start, history: createHistory(level.start) };
 
     const screen = createPlayScreen({
       kind: 'level',

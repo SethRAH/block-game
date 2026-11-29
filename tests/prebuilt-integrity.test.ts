@@ -50,13 +50,12 @@ describe('committed prebuilt-levels.json', () => {
     });
   });
 
-  it('levels are distinct apart from the known repeat (no duplicated rows from a botched regenerate)', () => {
-    // KNOWN (reported on PR C, gen v2): levels 71 and 76 — the first level of
-    // stages 15 and 16 — have the SAME board and first tray (only rngState
-    // differs). L1 is a single fully scripted line, so its parameter space is
-    // small and repeats can happen. If a regenerate changes this list, update it
-    // on purpose; any NEW duplicate fails here.
-    const KNOWN_DUPLICATES = [[71, 76]];
+  it('EVERY shipped level is distinct: no two share a board + first tray', () => {
+    // Under gen v2 levels 71 and 76 (the first level of stages 15 and 16) were
+    // identical: a one-line L1 has few layouts. v3 walks the warm-up's target
+    // line over all 16 lines and gives it a shaped piece, so no known
+    // duplicates are left, and none is allowed.
+    const KNOWN_DUPLICATES: number[][] = [];
     const firstSeen = new Map<string, number>();
     const dups: number[][] = [];
     committed.levels.forEach((e, i) => {

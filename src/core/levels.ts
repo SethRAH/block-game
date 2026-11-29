@@ -35,17 +35,36 @@
  * target line has a hole, and no other line can hold more than 4 tiles.
  * `createLevel` asserts this.
  *
+ * ── Varied warm-ups (generator v3, levels 21 and up) ───────────────────────
+ * A one-line, three-hole L1 has few layouts, so stage after stage looked the
+ * same (and levels 71 and 76 came out identical under v2). From v3, L1 keeps
+ * its params (1 line, 3 holes, fully scripted, 3 moves) but:
+ *  • its target line is a fixed walk over all 16 lines (rows and columns
+ *    alternating, positions spread), so 16 stages in a row never repeat a line;
+ *  • one hole is plugged by a SHAPED piece (an L, T, square, or a cross-wise
+ *    bar…) that covers exactly that hole and overhangs the empty board, so
+ *    the first tray isn't always three straight bars. Only one: the perfect
+ *    player only searches overhangs that finish a line, so the shaped piece
+ *    is the last placement of the perfect solution. And it must not tempt:
+ *    a greedy player wins in exactly 3 however she breaks ties
+ *    (`greedyAlwaysWins`), so a shaped piece that would fit snugly into the
+ *    WRONG hole is rejected.
+ * Levels 1–20 (stamped v2 by {@link levelGenVersion}) take the old path,
+ * byte for byte.
+ *
  * ── Reproducibility ─────────────────────────────────────────────────────────
  * A level number must reproduce the exact same level forever, and golden
  * snapshots (tests/level-gen.test.ts) pin levels 1–30. Changing ANYTHING that
  * alters a generated level — the algorithm, {@link levelParams}, the solver,
  * the generator, the piece catalog, the order of RNG calls — requires bumping
  * LEVEL_GEN_VERSION (which discards in-progress saves made with the old
- * version) and regenerating the snapshots on purpose.
+ * version) and regenerating the snapshots on purpose. A bump that only
+ * changes later levels is scoped with LEVEL_GEN_HISTORY in game.ts: gate the
+ * new behaviour on `levelGenVersion(n)` so earlier levels stay identical.
  */
 import { BOARD_SIZE, TRAY_SIZE } from './constants.ts';
 import {
-  LEVEL_GEN_VERSION,
+  levelGenVersion,
   type Board,
   type Cell,
   type ClearedLines,
@@ -59,7 +78,7 @@ import { drawTray } from './generator.ts';
 import { emptyBoard, findFullLines } from './grid.ts';
 import { GOAL, PALETTE_SIZE, PIECES } from './pieces.ts';
 import { createRng, type Rng } from './rng.ts';
-import { playLevel } from './playtest.ts';
+import { greedyAlwaysWins, playLevel } from './playtest.ts';
 import { solveLevel, type SolverMove } from './solver.ts';
 
 /** Levels per stage. Difficulty ramps across a stage, then resets. */
@@ -100,7 +119,7 @@ export type LevelMove = SolverMove;
 /** A generated level. Plain JSON. */
 export interface Level {
   readonly levelNumber: number;
-  /** The {@link LEVEL_GEN_VERSION} this level was generated with. */
+  /** The generator version this level was last changed in ({@link levelGenVersion}). */
   readonly genVersion: number;
   readonly params: LevelParams;
   /** Pass to every `applyMove` / `swapTray` of this level. */
@@ -206,21 +225,31 @@ const PLAYTESTS = 16;
 const PLAYTEST_FOCUS = 0.5;
 const PLAYTEST_MEDIAN = 14;
 const PLAYTEST_P90 = 26;
+/** The v3 warm-up (a stage's L1, levels 21+) is held to a gentler pace. */
+const WARM_UP_MEDIAN = 8;
+const WARM_UP_P90 = 16;
 
 /**
  * Whether the simulated young player finishes `start` briskly enough: at most
- * half the runs over PLAYTEST_MEDIAN and at most 10% over PLAYTEST_P90. Runs
- * are capped at the p90 bar and the check stops as soon as it has failed.
+ * half the runs over `median` (default PLAYTEST_MEDIAN) and at most 10% over
+ * `p90` (default PLAYTEST_P90). Runs are capped at the p90 bar and the check
+ * stops as soon as it has failed.
  */
-function playsBriskly(start: GameState, gen: GeneratorOptions, seed: number): boolean {
+function playsBriskly(
+  start: GameState,
+  gen: GeneratorOptions,
+  seed: number,
+  median = PLAYTEST_MEDIAN,
+  p90 = PLAYTEST_P90,
+): boolean {
   const slowAllowed = Math.floor(PLAYTESTS / 2);
   const draggyAllowed = Math.floor(PLAYTESTS / 10);
   let slow = 0;
   let draggy = 0;
   for (let k = 0; k < PLAYTESTS; k++) {
-    const placed = playLevel(start, gen, (seed ^ Math.imul(k + 1, 0x85ebca6b)) >>> 0, PLAYTEST_FOCUS, PLAYTEST_P90);
-    if (placed > PLAYTEST_MEDIAN) slow++;
-    if (placed > PLAYTEST_P90) draggy++;
+    const placed = playLevel(start, gen, (seed ^ Math.imul(k + 1, 0x85ebca6b)) >>> 0, PLAYTEST_FOCUS, p90);
+    if (placed > median) slow++;
+    if (placed > p90) draggy++;
     if (slow > slowAllowed || draggy > draggyAllowed) return false;
   }
   return true;
@@ -265,6 +294,52 @@ function pickLines(k: number, block: boolean, rng: Rng): number[] {
     return Array.from({ length: k }, (_, j) => first + j);
   }
   return rng.shuffle([...Array(BOARD_SIZE).keys()]).slice(0, k).sort((a, b) => a - b);
+}
+
+/**
+ * v3 L1: the target line of the `k`-th varied warm-up (k = 0, 1, …). Steps
+ * by 7 through the 16 lines (7 is coprime to 16, so all 16 come up before
+ * any repeats); even = a row, odd = a column.
+ */
+function warmUpLine(k: number): ClearedLines {
+  const j = (5 + 7 * k) % (2 * BOARD_SIZE);
+  const line = j >> 1;
+  return j % 2 === 0 ? { rows: [line], cols: [] } : { rows: [], cols: [line] };
+}
+
+/**
+ * v3 L1: a SHAPED piece for one of the `holes` (a random one), from
+ * `families`: placed somewhere, its cells on the target line are exactly that
+ * hole and the rest overhang the empty board. Never the hole's own shape.
+ * Returns the hole's index and the piece, or null if none fits.
+ */
+function shapedPlug(
+  board: Board,
+  targets: ClearedLines,
+  holes: readonly Hole[],
+  families: ReadonlyArray<readonly Piece[]>,
+  rng: Rng,
+): { at: number; piece: Piece } | null {
+  const onTarget = (p: Coord) => targets.rows.includes(p.r) || targets.cols.includes(p.c);
+  const plugs = (piece: Piece, hole: Hole): boolean => {
+    const want = new Set(holeCells(hole).map((p) => idx(p.r, p.c)));
+    for (let r = 0; r <= BOARD_SIZE - piece.h; r++) {
+      for (let c = 0; c <= BOARD_SIZE - piece.w; c++) {
+        const cells = holeCells({ piece, r, c });
+        const on = cells.filter(onTarget);
+        if (on.length !== want.size || !on.every((p) => want.has(idx(p.r, p.c)))) continue;
+        if (cells.every((p) => board[idx(p.r, p.c)] === 0)) return true;
+      }
+    }
+    return false;
+  };
+  const at = rng.int(0, holes.length - 1);
+  const hole = holes[at]!;
+  // Family first (as when carving), so many-orientation shapes don't swamp the rest.
+  const options = families
+    .map((fam) => fam.filter((p) => p.id !== hole.piece.id && plugs(p, hole)))
+    .filter((fam) => fam.length > 0);
+  return options.length === 0 ? null : { at, piece: rng.pick(rng.pick(options)) };
 }
 
 function pickTargets(params: LevelParams, rng: Rng): ClearedLines {
@@ -377,7 +452,7 @@ function fillTiles(targets: ClearedLines, holeSet: ReadonlySet<number>, rng: Rng
 /**
  * Generate level `n`: deterministic in `n`, solvable by construction (its
  * perfect-play solution is found and recorded), and stamped with
- * {@link LEVEL_GEN_VERSION}. Throws on an invalid level number (or,
+ * its {@link levelGenVersion}. Throws on an invalid level number (or,
  * defensively, if construction ever failed its own guarantees).
  */
 export function createLevel(n: number): Level {
@@ -387,9 +462,12 @@ export function createLevel(n: number): Level {
   const seed = levelSeed(n);
   const rng = createRng(seed);
   const families = params.holeFamilies.map((f) => PIECES.filter((p) => familyOf(p) === f));
+  const genVersion = levelGenVersion(n);
+  // v3+ (levels 21 and up): the varied warm-up. Older levels take the v2 path unchanged.
+  const variedWarmUp = genVersion >= 3 && level === 1;
 
   for (let tries = 0; tries < MAX_CANDIDATES; ) {
-    const targets = pickTargets(params, rng);
+    const targets = variedWarmUp ? warmUpLine(stage - 1) : pickTargets(params, rng);
     for (let a = 0; a < CARVE_ATTEMPTS && tries < MAX_CANDIDATES; a++, tries++) {
       const carved = tryCarve(targets, families, params, rng);
       if (!carved) continue;
@@ -400,16 +478,30 @@ export function createLevel(n: number): Level {
       // First tray: `scripted` hole pieces, the rest drawn by the generator.
       const drawn = drawTray(board, rng, gen);
       const scripted = rng.shuffle(holes.slice()).slice(0, params.scripted).map((h) => h.piece);
+      if (variedWarmUp) {
+        const plug = shapedPlug(board, targets, holes, families, rng);
+        if (!plug) continue;
+        // `holes` are in carve order; swap the plugged hole's own piece for the shaped one.
+        const own = scripted.indexOf(holes[plug.at]!.piece);
+        if (own < 0) continue;
+        scripted[own] = plug.piece;
+      }
       const tray: TraySlot[] = rng.shuffle([...scripted, ...drawn.slice(scripted.length)]);
       if (tray.length !== TRAY_SIZE) throw new Error('tray size');
 
       const start: GameState = { board, tray, score: 0, seed, rngState: rng.getState() };
       const solution = solveLevel(start, gen, targets, params.maxMoves);
       if (!solution || solution.length < params.minMoves) continue;
-      if (!playsBriskly(start, gen, seed)) continue;
+      const brisk = variedWarmUp
+        ? playsBriskly(start, gen, seed, WARM_UP_MEDIAN, WARM_UP_P90)
+        : playsBriskly(start, gen, seed);
+      if (!brisk) continue;
+      // A warm-up with a shaped piece must have no tempting wrong fit: a greedy
+      // player wins in exactly its move count however she breaks ties.
+      if (variedWarmUp && !greedyAlwaysWins(start, gen, solution.length)) continue;
 
       assertFreshBoard(n, board);
-      return { levelNumber: n, genVersion: LEVEL_GEN_VERSION, params, gen, targets, start, solution };
+      return { levelNumber: n, genVersion, params, gen, targets, start, solution };
     }
   }
   throw new Error(`level ${n}: no layout met its difficulty`);

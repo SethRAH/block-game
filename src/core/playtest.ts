@@ -130,6 +130,36 @@ export function playLevel(
   return placed;
 }
 
+/**
+ * Whether a GREEDY player (focus 1) wins `s` within `moves` placements
+ * however she breaks ties: every best-looking move ({@link moveValue}) is
+ * tried, depth first. For small, fully scripted levels (the v3 warm-up), where
+ * it proves a level has no tempting wrong fit. A swap is a dead end here.
+ */
+export function greedyAlwaysWins(s: GameState, gen: GeneratorOptions, moves: number): boolean {
+  if (isLevelComplete(s)) return true;
+  if (moves === 0 || isStuck(s)) return false;
+  let best: Candidate[] = [];
+  let bestValue = [0, 0, 0];
+  s.tray.forEach((p, slot) => {
+    if (!p) return;
+    for (const { r, c } of placements(s.board, p)) {
+      const m = { slot, r, c };
+      const v = moveValue(s, m);
+      if (better(v, bestValue)) {
+        bestValue = v;
+        best = [m];
+      } else if (best.length > 0 && !better(bestValue, v)) best.push(m);
+    }
+  });
+  // No move looks good at all: she would play at random, so no guarantee.
+  if (best.length === 0) return false;
+  return best.every((m) => {
+    const res = applyMove(s, m.slot, m.r, m.c, gen);
+    return res.ok && greedyAlwaysWins(res.result.state, gen, moves - 1);
+  });
+}
+
 /** The q-quantile (0..1) of `xs`, nearest-rank. */
 export function quantile(xs: readonly number[], q: number): number {
   const sorted = [...xs].sort((a, b) => a - b);

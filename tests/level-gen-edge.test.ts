@@ -27,6 +27,7 @@ import {
   isLevelComplete,
   isStuck,
   LEVEL_GEN_VERSION,
+  levelGenVersion,
   levelParams,
   levelPosition,
   levelSeed,
@@ -283,6 +284,7 @@ describe('level reproducibility', () => {
 
 const AGGREGATE_GOLDEN: Readonly<Record<number, string>> = {
   2: 'f95e7479',
+  3: '0d232af4', // v3 changed only the L1 of stages 5+ (and the version stamp of 21+)
 };
 
 function aggregateHash(): string {
@@ -339,8 +341,9 @@ describe('golden-snapshot stability', () => {
     }
   });
 
-  it('every level is stamped with the current LEVEL_GEN_VERSION', () => {
-    for (const n of [1, 30, 31, 300, 12_345]) expect(cachedLevel(n).genVersion).toBe(LEVEL_GEN_VERSION);
+  it('every level is stamped with its levelGenVersion (the newest one from level 21 on)', () => {
+    for (const n of [1, 20]) expect(cachedLevel(n).genVersion).toBe(levelGenVersion(n));
+    for (const n of [21, 30, 31, 300, 12_345]) expect(cachedLevel(n).genVersion).toBe(LEVEL_GEN_VERSION);
   }, SIM_TIMEOUT_MS);
 });
 

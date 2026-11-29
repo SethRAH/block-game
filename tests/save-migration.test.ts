@@ -2,6 +2,7 @@
  * Complementary save-migration coverage for PR C (beyond storage.test.ts):
  *  • a real "app update" that bumps LEVEL_GEN_VERSION: the old level save is
  *    discarded (fresh level), while the endless save and progress survive;
+ *  • a bump SCOPED to later levels (levelGenVersion) keeps saves of earlier ones;
  *  • every writer touches only its own key, and every key is distinct;
  *  • a legacy placeholder key is ignored and never touched;
  *  • corrupt / truncated saves → fresh, never a throw;
@@ -14,6 +15,7 @@ import {
   createHistory,
   GOAL,
   LEVEL_GEN_VERSION,
+  levelGenVersion,
   newGame,
   playableLevel,
   type History,
@@ -89,15 +91,19 @@ function played(start: History['present'], moves: number, gen?: object): History
 /** A real in-progress level save, from the shipped table. */
 function levelSave(n: number, moves = 1): LevelSave {
   const level = playableLevel(n)!;
-  return { levelNumber: n, genVersion: LEVEL_GEN_VERSION, start: level.start, history: played(level.start, moves, level.gen) };
+  return { levelNumber: n, genVersion: levelGenVersion(n), start: level.start, history: played(level.start, moves, level.gen) };
 }
 
-/** The storage module as a future build with a different generator version would load it. */
+/**
+ * The storage module as a build whose generator stamps EVERY level with
+ * version `v` would load it (a whole-campaign bump).
+ */
 async function storageAtGenVersion(v: number): Promise<typeof storage> {
   vi.resetModules();
   vi.doMock('../src/core/game.ts', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../src/core/game.ts')>()),
     LEVEL_GEN_VERSION: v,
+    levelGenVersion: () => v,
   }));
   return import('../src/pwa/storage.ts');
 }
@@ -105,7 +111,7 @@ async function storageAtGenVersion(v: number): Promise<typeof storage> {
 describe('an app update that bumps LEVEL_GEN_VERSION', () => {
   it('sanity: the version-substitute harness accepts a save at the SAME version', async () => {
     saveLevel(levelSave(3));
-    const same = await storageAtGenVersion(LEVEL_GEN_VERSION);
+    const same = await storageAtGenVersion(levelGenVersion(3));
     expect(same.loadLevel()?.levelNumber).toBe(3);
   });
 
@@ -121,7 +127,7 @@ describe('an app update that bumps LEVEL_GEN_VERSION', () => {
     const before = new Map(store.data);
 
     // Act: the next build (generator v+1) starts up and reads everything.
-    const next = await storageAtGenVersion(LEVEL_GEN_VERSION + 1);
+    const next = await storageAtGenVersion(levelGenVersion(9) + 1);
     const level = next.loadLevel();
     const loadedEndless = next.loadEndless();
     const loadedProgress = next.loadSave();
@@ -138,10 +144,11 @@ describe('an app update that bumps LEVEL_GEN_VERSION', () => {
   });
 
   it('a save from an OLDER generator is refused by the current build', async () => {
-    const older = await storageAtGenVersion(LEVEL_GEN_VERSION - 1);
+    const v = levelGenVersion(2) - 1;
+    const older = await storageAtGenVersion(v);
     const s = levelSave(2);
-    older.saveLevel({ ...s, genVersion: LEVEL_GEN_VERSION - 1 });
-    expect(JSON.parse(store.data.get(LEVEL_KEY)!).genVersion).toBe(LEVEL_GEN_VERSION - 1);
+    older.saveLevel({ ...s, genVersion: v });
+    expect(JSON.parse(store.data.get(LEVEL_KEY)!).genVersion).toBe(v);
     expect(loadLevel()).toBeNull();
   });
 
@@ -150,6 +157,32 @@ describe('an app update that bumps LEVEL_GEN_VERSION', () => {
     const raw = JSON.parse(store.data.get(ENDLESS_KEY)!) as Record<string, unknown>;
     expect(Object.keys(raw).sort()).toEqual(['history', 'v']);
     expect(raw.v).toBe(1);
+  });
+});
+
+describe('the v3 bump is scoped to levels 21 and up', () => {
+  // v3 changed only the stage-5+ warm-ups; levels 1–20 are byte-identical to
+  // v2, so a save of one of them made before the update must still resume.
+  it('levels 1–20 keep version 2, 21 and up are version 3', () => {
+    expect(LEVEL_GEN_VERSION).toBe(3);
+    for (const n of [1, 5, 11, 16, 20]) expect(levelGenVersion(n), `level ${n}`).toBe(2);
+    for (const n of [21, 22, 26, 71, 76, 100, 12_345]) expect(levelGenVersion(n), `level ${n}`).toBe(3);
+  });
+
+  it('a v2 save of level 1–20 (made before the update) still resumes', () => {
+    for (const n of [1, 16, 20]) {
+      saveLevel({ ...levelSave(n, 2), genVersion: 2 });
+      expect(loadLevel()?.levelNumber, `level ${n}`).toBe(n);
+    }
+  });
+
+  it('a v2 save of level 21+ is discarded (→ fresh), a v3 one resumes', () => {
+    for (const n of [21, 22, 76]) {
+      saveLevel({ ...levelSave(n, 2), genVersion: 2 });
+      expect(loadLevel(), `level ${n} v2`).toBeNull();
+      saveLevel({ ...levelSave(n, 2), genVersion: 3 });
+      expect(loadLevel()?.levelNumber, `level ${n} v3`).toBe(n);
+    }
   });
 });
 
@@ -221,8 +254,8 @@ describe('corrupt or old level saves → a fresh level, never a throw', () => {
     const good = JSON.parse(JSON.stringify(levelSave(3))) as Record<string, unknown>;
     const shapes: unknown[] = [
       { v: 1, level: 3, history: good.history }, // an endless-style envelope with a level number
-      { ...good, genVersion: String(LEVEL_GEN_VERSION) }, // version as a string
-      { ...good, levelNumber: 3, genVersion: LEVEL_GEN_VERSION, start: good.history }, // start is a history
+      { ...good, genVersion: String(levelGenVersion(3)) }, // version as a string
+      { ...good, levelNumber: 3, genVersion: levelGenVersion(3), start: good.history }, // start is a history
       { ...good, history: good.start }, // history is a bare state
     ];
     for (const s of shapes) {

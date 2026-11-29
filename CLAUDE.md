@@ -42,7 +42,10 @@ PRE-GENERATED at build time (`src/core/prebuilt-levels.json`, read by
 `src/core/prebuilt.ts`); `createLevel` is too slow for a tap, so never call it
 from `ui/` or `pwa/`. After changing level generation (and bumping
 `LEVEL_GEN_VERSION`), run `npm run levels` and commit the regenerated table;
-`tests/prebuilt.test.ts` fails until you do.
+`tests/prebuilt.test.ts` fails until you do. A bump can be scoped to later
+levels (`LEVEL_GEN_HISTORY` / `levelGenVersion` in `game.ts`; gate the new
+behaviour on `levelGenVersion(n)`): levels 1–20 are frozen at v2 and their
+golden snapshots must not change.
 
 Why: the design doc (`docs/design.md`) makes three promises that are only enforceable if the logic is
 isolated and tested (see `tests/invariants.test.ts`):
