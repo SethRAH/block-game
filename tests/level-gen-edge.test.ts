@@ -285,6 +285,7 @@ describe('level reproducibility', () => {
 const AGGREGATE_GOLDEN: Readonly<Record<number, string>> = {
   2: 'f95e7479',
   3: '0d232af4', // v3 changed only the L1 of stages 5+ (and the version stamp of 21+)
+  4: '0d232af4', // v4 changes only levels 101+: 1–60 are byte-identical to v3
 };
 
 function aggregateHash(): string {
@@ -341,9 +342,12 @@ describe('golden-snapshot stability', () => {
     }
   });
 
-  it('every level is stamped with its levelGenVersion (the newest one from level 21 on)', () => {
-    for (const n of [1, 20]) expect(cachedLevel(n).genVersion).toBe(levelGenVersion(n));
-    for (const n of [21, 30, 31, 300, 12_345]) expect(cachedLevel(n).genVersion).toBe(LEVEL_GEN_VERSION);
+  it('every level is stamped with its levelGenVersion (v2 to 20, v3 to 100, the newest from 101)', () => {
+    for (const n of [1, 20]) expect(cachedLevel(n).genVersion).toBe(2);
+    for (const n of [21, 30, 31, 100]) expect(cachedLevel(n).genVersion).toBe(3);
+    for (const n of [1, 20, 21, 31, 100]) expect(cachedLevel(n).genVersion).toBe(levelGenVersion(n));
+    // (A v4 level is slow to build; its stamp is checked in the v4 band tests.)
+    for (const n of [101, 300, 12_345]) expect(levelGenVersion(n)).toBe(LEVEL_GEN_VERSION);
   }, SIM_TIMEOUT_MS);
 });
 

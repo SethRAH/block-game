@@ -22,6 +22,7 @@ import {
 } from './game.ts';
 import { placements } from './grid.ts';
 import { createRng } from './rng.ts';
+import type { SolverMove } from './solver.ts';
 
 interface Candidate {
   readonly slot: number;
@@ -84,6 +85,34 @@ function moveValue(s: GameState, m: Candidate): [number, number, number] {
 function better(a: readonly number[], b: readonly number[]): boolean {
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i]! > b[i]!;
   return false;
+}
+
+/** One simulated playthrough, in detail. */
+export interface PlayRun {
+  /** Placements made (`cap + 1` if the level was not finished within `cap`). */
+  readonly placed: number;
+  /** Swaps made (each when stuck; a swap is not a placement). */
+  readonly swaps: number;
+  /**
+   * The placements, in order. When `swaps === 0` and the run finished, this
+   * replays with `applyMove` alone, so it is a solvability WITNESS.
+   */
+  readonly moves: readonly SolverMove[];
+}
+
+/**
+ * {@link playLevel}, but reporting swaps and the moves made. Same driver RNG
+ * stream, so `playRun(...).placed === playLevel(...)` for the same arguments.
+ */
+export function playRun(
+  start: GameState,
+  gen: GeneratorOptions,
+  driverSeed: number,
+  focus: number,
+  cap = 200,
+): PlayRun {
+  void [start, gen, driverSeed, focus, cap];
+  throw new Error('not implemented (API freeze)');
 }
 
 /**

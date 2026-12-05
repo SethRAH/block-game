@@ -111,6 +111,24 @@ export interface LevelParams {
   /** Refill tuning (see {@link GeneratorOptions}). */
   readonly generosity: number;
   readonly goalBias: number;
+  // ── v4 only (levels 101+); absent on v2/v3 params, so their goldens hold ──
+  /**
+   * v4: how many two-piece gaps to carve (0–2). Supersedes `bigGap` (which a
+   * v4 level sets to `bigGaps > 0`, for readers that only know the flag).
+   */
+  readonly bigGaps?: number;
+  /**
+   * v4: a cell where a target row crosses a target column is always a TILE,
+   * never a hole, so clearing one of the two lines first matters.
+   */
+  readonly crossTile?: boolean;
+  /**
+   * v4: the stage's BASE move window. `minMoves`/`maxMoves` may sit one higher
+   * (later stages raise the floor by at most +1); when no layout meets the
+   * raised window, construction falls back to this one instead of failing.
+   * Absent when the window was not raised.
+   */
+  readonly fallbackMoves?: readonly [number, number];
 }
 
 /** One move of a level's built-in perfect solution: tray slot + top-left. */
@@ -133,6 +151,22 @@ export interface Level {
    * level's move count. Later trays in it are the generator's real refills.
    */
   readonly solution: readonly LevelMove[];
+  /**
+   * v4 only (levels 101+): the star yardstick, picked from the simulated
+   * players' spread (see {@link V4_CALIBRATION}) and passed to `starsFor`.
+   * Absent on older levels, whose par is their perfect move count
+   * (`solution.length`) — see {@link levelPar}.
+   */
+  readonly par?: number;
+}
+
+/**
+ * The par a level's stars are measured against: the stored v4 `par`, else
+ * (levels 1–100) its perfect move count. Never below 1.
+ */
+export function levelPar(level: Pick<Level, 'par' | 'solution'>): number {
+  void level;
+  throw new Error('not implemented (API freeze)');
 }
 
 function assertPositive(what: string, n: number): void {
@@ -254,6 +288,59 @@ function playsBriskly(
   }
   return true;
 }
+
+// ── v4 (levels 101+): harder by THINKING, not by length ───────────────────
+
+/**
+ * v4 acceptance filters. A candidate layout must pass them on TWO independent
+ * sets of simulated-player seeds (calibration A, then re-check B) before it is
+ * kept, so per-level band noise does not leak into the shipped levels.
+ *
+ * "Perfect moves" for v4 = min(perfect player within `solverBudget` states,
+ * best calibration sim run). A sim win is a valid solvability witness, so the
+ * solver's ~12-move horizon does not cap a level; the level's recorded
+ * `solution` is the shortest REPLAYABLE witness (the solver's, or a swap-free
+ * sim run's).
+ */
+export interface V4Calibration {
+  /** Runs per seed set, for EACH of the half-focused and greedy sims (>= 100). */
+  readonly runs: number;
+  /** Half-focused sim (focus .5): median placements must be <= this… */
+  readonly slogMedian: number;
+  /** …and its p90 <= this. */
+  readonly slogP90: number;
+  /** Half-focused sim: p90 swaps per run <= this… */
+  readonly swapP90: number;
+  /** …and at most this fraction of runs may swap more than `swapP90` times. */
+  readonly swapOverFrac: number;
+  /**
+   * Par is the single value whose 3-star bar (the EXISTING `starsFor`) puts
+   * this fraction of greedy runs (focus 1) on 3 stars, on both seed sets…
+   */
+  readonly greedyThree: readonly [number, number];
+  /** …and this fraction of half-focused runs. No such par: layout rejected. */
+  readonly halfThree: readonly [number, number];
+  /** Perfect-player search budget (distinct states) per candidate. */
+  readonly solverBudget: number;
+  /** Layout candidates tried per move window before falling back / failing. */
+  readonly maxCandidates: number;
+}
+
+/**
+ * The shipped v4 filters (the PR 0 spike's recommendation, with its star bands
+ * 40–70% / 15–40% shrunk by a 5-point margin each side).
+ */
+export const V4_CALIBRATION: V4Calibration = {
+  runs: 100,
+  slogMedian: 18,
+  slogP90: 32,
+  swapP90: 2,
+  swapOverFrac: 0.05,
+  greedyThree: [0.45, 0.65],
+  halfThree: [0.2, 0.35],
+  solverBudget: 6000,
+  maxCandidates: 3000,
+};
 
 /** Layout candidates to try (each is solved by the perfect player). */
 const MAX_CANDIDATES = 4000;

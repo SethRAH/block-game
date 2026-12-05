@@ -368,7 +368,7 @@ export function swapTray(state: GameState, gen: GeneratorOptions = {}): GameStat
  *
  * A bump can be SCOPED to the levels it changes: see {@link levelGenVersion}.
  */
-export const LEVEL_GEN_VERSION = 3;
+export const LEVEL_GEN_VERSION = 4;
 
 /**
  * Version history: each bump and the first level number whose content it
@@ -377,10 +377,14 @@ export const LEVEL_GEN_VERSION = 3;
  *  • v2 (PR C): levels and stages — every level.
  *  • v3: varied first level (L1) of each stage — levels 21 and up only, so
  *    the levels she may already have played (1–20) are untouched.
+ *  • v4: harder levels (more to THINK about, not longer) with a stored
+ *    per-level par for stars — levels 101 and up only, so the 100 shipped
+ *    before it (1–100) stay byte-identical.
  */
 const LEVEL_GEN_HISTORY: ReadonlyArray<{ readonly version: number; readonly firstLevel: number }> = [
   { version: 2, firstLevel: 1 },
-  { version: LEVEL_GEN_VERSION, firstLevel: 21 },
+  { version: 3, firstLevel: 21 },
+  { version: LEVEL_GEN_VERSION, firstLevel: 101 },
 ];
 
 /**

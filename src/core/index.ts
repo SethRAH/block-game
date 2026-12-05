@@ -34,14 +34,16 @@ export { parseGameState, parseHistory } from './serialize.ts';
 export {
   createLevel,
   levelGenOptions,
+  levelPar,
   levelParams,
   levelPosition,
   levelSeed,
   LEVELS_PER_STAGE,
+  V4_CALIBRATION,
 } from './levels.ts';
-export type { Level, LevelMove, LevelParams, LevelPosition } from './levels.ts';
+export type { Level, LevelMove, LevelParams, LevelPosition, V4Calibration } from './levels.ts';
 export { solveLevel } from './solver.ts';
 export type { SolverMove } from './solver.ts';
 export { LEVEL_COUNT, levelGen, playableLevel } from './prebuilt.ts';
 export type { PlayableLevel } from './prebuilt.ts';
-export { MAX_STARS, placementsIn, starsFor } from './stars.ts';
+export { MAX_STARS, parFromSpread, placementsIn, starsFor } from './stars.ts';

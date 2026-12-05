@@ -115,13 +115,16 @@ function candidateMoves(s: GameState, targets: ClearedLines): SolverMove[] {
 
 /**
  * The shortest perfect-player solution of `start` using at most `maxMoves`
- * placements, or `null` if there is none within that bound.
+ * placements, or `null` if there is none within that bound (or the search
+ * passed `budget` distinct states; default {@link MAX_STATES}, which levels
+ * 1–100 use — v4 passes a larger one).
  */
 export function solveLevel(
   start: GameState,
   gen: GeneratorOptions,
   targets: ClearedLines,
   maxMoves: number,
+  budget: number = MAX_STATES,
 ): SolverMove[] | null {
   if (isLevelComplete(start)) return [];
   let frontier: Array<{ s: GameState; path: SolverMove[] }> = [{ s: start, path: [] }];
@@ -139,7 +142,7 @@ export function solveLevel(
         const key = stateKey(after);
         if (seen.has(key)) continue;
         seen.add(key);
-        if (seen.size > MAX_STATES) return null;
+        if (seen.size > budget) return null;
         next.push({ s: after, path: route });
       }
     }

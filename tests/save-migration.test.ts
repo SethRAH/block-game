@@ -163,10 +163,19 @@ describe('an app update that bumps LEVEL_GEN_VERSION', () => {
 describe('the v3 bump is scoped to levels 21 and up', () => {
   // v3 changed only the stage-5+ warm-ups; levels 1–20 are byte-identical to
   // v2, so a save of one of them made before the update must still resume.
-  it('levels 1–20 keep version 2, 21 and up are version 3', () => {
-    expect(LEVEL_GEN_VERSION).toBe(3);
+  // v4 changed only levels 101+, so 21–100 keep version 3.
+  it('levels 1–20 keep version 2, 21–100 version 3, 101 and up are version 4', () => {
+    expect(LEVEL_GEN_VERSION).toBe(4);
     for (const n of [1, 5, 11, 16, 20]) expect(levelGenVersion(n), `level ${n}`).toBe(2);
-    for (const n of [21, 22, 26, 71, 76, 100, 12_345]) expect(levelGenVersion(n), `level ${n}`).toBe(3);
+    for (const n of [21, 22, 26, 71, 76, 100]) expect(levelGenVersion(n), `level ${n}`).toBe(3);
+    for (const n of [101, 102, 105, 106, 400, 12_345]) expect(levelGenVersion(n), `level ${n}`).toBe(4);
+  });
+
+  it('a v3 save of level 21–100 (made before the v4 update) still resumes', () => {
+    for (const n of [21, 76, 100]) {
+      saveLevel({ ...levelSave(n, 2), genVersion: 3 });
+      expect(loadLevel()?.levelNumber, `level ${n}`).toBe(n);
+    }
   });
 
   it('a v2 save of level 1–20 (made before the update) still resumes', () => {

@@ -17,8 +17,13 @@ export interface PlayableLevel {
   readonly start: GameState;
   /** Pass to every `applyMove` / `swapTray` of this level. */
   readonly gen: GeneratorOptions;
-  /** Placements the perfect player needs (for stars). */
+  /** Placements the perfect player needs. */
   readonly perfect: number;
+  /**
+   * The STORED star par: pass to `starsFor(placements, par)`. The table's
+   * `par` for v4 levels (101+), else `perfect` (levels 1–100, unchanged).
+   */
+  readonly par: number;
 }
 
 const TABLE = table as PrebuiltTable;
@@ -48,5 +53,5 @@ export function playableLevel(n: number): PlayableLevel | null {
     rngState: entry.rngState,
   });
   if (!start) return null;
-  return { levelNumber: n, start, gen: levelGen(n), perfect: entry.perfect };
+  return { levelNumber: n, start, gen: levelGen(n), perfect: entry.perfect, par: entry.par ?? entry.perfect };
 }

@@ -402,7 +402,7 @@ describe('varied warm-ups: the first level of every stage from stage 5 on', () =
 // this table by printing `levelHash(createLevel(n))` for n = 1..30 (helpers.ts),
 // and add the new aggregate hash in level-gen-edge.test.ts.
 
-const GOLDEN_VERSION = 3;
+const GOLDEN_VERSION = 4; // v4 changed only levels 101+: these pins are unchanged
 
 /** Levels 1–20, generator v2: FROZEN (identical to the v2 pins). */
 const GOLDEN_1_20: readonly string[] = [
