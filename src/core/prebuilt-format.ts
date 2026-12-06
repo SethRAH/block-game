@@ -12,9 +12,9 @@ import { createLevel } from './levels.ts';
 
 /**
  * How many levels ship (whole stages of 5): 1–100 from gen v2/v3, then the
- * v4 levels from 101. (Final count set when the v4 table is generated.)
+ * 500 v4 levels (101–600, stages 21–120).
  */
-export const PREBUILT_LEVELS = 100;
+export const PREBUILT_LEVELS = 600;
 
 /** One level's starting position. Seed and score are derived, not stored. */
 export interface PrebuiltEntry {
@@ -46,5 +46,7 @@ export function prebuiltEntry(n: number): PrebuiltEntry {
     tray: level.start.tray.map((p) => p?.id ?? null),
     rngState: level.start.rngState,
     perfect: level.solution.length,
+    // v4 only: older entries carry no par, so they stay byte-identical.
+    ...(level.par === undefined ? {} : { par: level.par }),
   };
 }

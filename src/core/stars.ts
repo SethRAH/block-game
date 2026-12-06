@@ -37,8 +37,26 @@ export function parFromSpread(
   halfBand: readonly [number, number],
   maxPar = 60,
 ): number | null {
-  void [greedyRuns, halfRuns, greedyBand, halfBand, maxPar];
-  throw new Error('not implemented (API freeze)');
+  const centre = (b: readonly [number, number]) => (b[0] + b[1]) / 2;
+  let best: number | null = null;
+  let bestCost = Infinity;
+  for (let par = 1; par <= maxPar; par++) {
+    const g = threeStarRate(greedyRuns, par);
+    const h = threeStarRate(halfRuns, par);
+    if (g < greedyBand[0] || g > greedyBand[1] || h < halfBand[0] || h > halfBand[1]) continue;
+    const cost = Math.abs(g - centre(greedyBand)) + Math.abs(h - centre(halfBand));
+    if (cost < bestCost) {
+      best = par;
+      bestCost = cost;
+    }
+  }
+  return best;
+}
+
+/** The fraction of `runs` (placement counts) that earn 3 stars at `par`; 0 for no runs. */
+export function threeStarRate(runs: readonly number[], par: number): number {
+  if (runs.length === 0) return 0;
+  return runs.filter((x) => starsFor(x, par) === 3).length / runs.length;
 }
 
 /**

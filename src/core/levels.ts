@@ -78,7 +78,8 @@ import { drawTray } from './generator.ts';
 import { emptyBoard, findFullLines } from './grid.ts';
 import { GOAL, PALETTE_SIZE, PIECES } from './pieces.ts';
 import { createRng, type Rng } from './rng.ts';
-import { greedyAlwaysWins, playLevel } from './playtest.ts';
+import { greedyAlwaysWins, playLevel, playRun, type PlayRun } from './playtest.ts';
+import { parFromSpread, threeStarRate } from './stars.ts';
 import { solveLevel, type SolverMove } from './solver.ts';
 
 /** Levels per stage. Difficulty ramps across a stage, then resets. */
@@ -165,8 +166,7 @@ export interface Level {
  * (levels 1–100) its perfect move count. Never below 1.
  */
 export function levelPar(level: Pick<Level, 'par' | 'solution'>): number {
-  void level;
-  throw new Error('not implemented (API freeze)');
+  return Math.max(1, level.par ?? level.solution.length);
 }
 
 function assertPositive(what: string, n: number): void {
@@ -217,6 +217,7 @@ export function levelParams(stage: number, level: number): LevelParams {
   if (!Number.isInteger(level) || level < 1 || level > LEVELS_PER_STAGE) {
     throw new RangeError(`level within stage must be 1..${LEVELS_PER_STAGE}, got ${level}`);
   }
+  if (levelGenVersion((stage - 1) * LEVELS_PER_STAGE + level) >= 4) return levelParamsV4(stage, level);
   const i = level - 1;
   const step = CURVE[i]!;
   // Effective difficulty: the level's place in the curve plus the stage bump.
@@ -233,6 +234,52 @@ export function levelParams(stage: number, level: number): LevelParams {
     holeFamilies: [...FAMILY_TIERS[effective]!],
     generosity: GENEROSITY[i]! - (stage >= 3 ? LATER_STAGE_GENEROSITY_CUT : 0),
     goalBias: GOAL_BIAS[i]!,
+  };
+}
+
+/**
+ * The v4 curve (levels 101+, stage 21 on), per level within the stage — the
+ * PR 0 spike's recommendation (scripts/spike/recommended-curve.json). Harder
+ * by THINKING, not by length: more target lines, crossing lines whose shared
+ * cell is a tile (so clear order matters), more holes and two-piece gaps,
+ * fewer scripted pieces, and a modest generator (goal bias 4, generosity 2 —
+ * the top of the range the spike found keeps levels brisk). `moves` is the
+ * TRUE-minimum window (min of the perfect player and the simulated players).
+ */
+const CURVE_V4 = [
+  { lines: 3, cross: 1, holes: [4, 5], bigGaps: 0, scripted: 1, moves: [6, 7] },
+  { lines: 3, cross: 1, holes: [5, 5], bigGaps: 0, scripted: 1, moves: [6, 8] },
+  { lines: 4, cross: 2, holes: [5, 6], bigGaps: 0, scripted: 0, moves: [7, 9] },
+  { lines: 4, cross: 2, holes: [6, 7], bigGaps: 1, scripted: 0, moves: [7, 9] },
+  { lines: 4, cross: 2, holes: [6, 7], bigGaps: 1, scripted: 0, moves: [8, 10] },
+] as const;
+const GENEROSITY_V4 = 2;
+const GOAL_BIAS_V4 = 4;
+/** The v4 floor rises by +1 from this many stages past stage 21 on (never more than +1). */
+const V4_FLOOR_STEP_STAGES = 4;
+/** The raised floor never goes above this. */
+const V4_FLOOR_CAP = 9;
+
+function levelParamsV4(stage: number, level: number): LevelParams {
+  const step = CURVE_V4[level - 1]!;
+  const [lo, hi] = step.moves;
+  const bump = stage - 21 >= V4_FLOOR_STEP_STAGES ? 1 : 0;
+  const raised = bump > 0 && lo + bump <= V4_FLOOR_CAP;
+  return {
+    targetLines: step.lines,
+    crossLines: step.cross,
+    minHoles: step.holes[0],
+    maxHoles: step.holes[1],
+    bigGap: step.bigGaps > 0,
+    scripted: step.scripted,
+    minMoves: raised ? lo + 1 : lo,
+    maxMoves: raised ? hi + 1 : hi,
+    holeFamilies: [...FAMILY_TIERS[FAMILY_TIERS.length - 1]!],
+    generosity: GENEROSITY_V4,
+    goalBias: GOAL_BIAS_V4,
+    bigGaps: step.bigGaps,
+    crossTile: true,
+    ...(raised ? { fallbackMoves: [lo, hi] as const } : {}),
   };
 }
 
@@ -292,8 +339,9 @@ function playsBriskly(
 // ── v4 (levels 101+): harder by THINKING, not by length ───────────────────
 
 /**
- * v4 acceptance filters. A candidate layout must pass them on TWO independent
- * sets of simulated-player seeds (calibration A, then re-check B) before it is
+ * v4 acceptance filters. A candidate layout must pass them on independent
+ * sets of simulated-player seeds (calibration A, re-check B, and a final
+ * slog / swap re-check C) before it is
  * kept, so per-level band noise does not leak into the shipped levels.
  *
  * "Perfect moves" for v4 = min(perfect player within `solverBudget` states,
@@ -322,7 +370,7 @@ export interface V4Calibration {
   readonly halfThree: readonly [number, number];
   /** Perfect-player search budget (distinct states) per candidate. */
   readonly solverBudget: number;
-  /** Layout candidates tried per move window before falling back / failing. */
+  /** Layout candidates tried at the BASE move window before the build fails (a raised window gets fewer, then falls back). */
   readonly maxCandidates: number;
 }
 
@@ -339,7 +387,7 @@ export const V4_CALIBRATION: V4Calibration = {
   greedyThree: [0.45, 0.65],
   halfThree: [0.2, 0.35],
   solverBudget: 6000,
-  maxCandidates: 3000,
+  maxCandidates: 40000,
 };
 
 /** Layout candidates to try (each is solved by the perfect player). */
@@ -536,6 +584,283 @@ function fillTiles(targets: ClearedLines, holeSet: ReadonlySet<number>, rng: Rng
   return board;
 }
 
+// ── v4 construction ─────────────────────────────────────────────────────────
+
+/**
+ * v4 carving: `bigGaps` two-piece gaps (each two touching pieces no single
+ * piece fills, kept apart from other holes), then single holes; with
+ * `crossTile`, no hole covers a cell where a target row meets a target column.
+ * Returns hole GROUPS (a gap is a group of two), or null on a dead end.
+ */
+function tryCarveV4(
+  targets: ClearedLines,
+  families: ReadonlyArray<readonly Piece[]>,
+  params: LevelParams,
+  rng: Rng,
+): Hole[][] | null {
+  const onTarget = (p: Coord) => targets.rows.includes(p.r) || targets.cols.includes(p.c);
+  const isCross = (p: Coord) => targets.rows.includes(p.r) && targets.cols.includes(p.c);
+  const taken = new Set<number>();
+  const near = new Set<number>();
+  const fits = (h: Hole, ok: (i: number) => boolean) =>
+    holeCells(h).every((p) => onTarget(p) && ok(idx(p.r, p.c)) && !(params.crossTile && isCross(p)));
+  const spotsFor = (piece: Piece, ok: (i: number) => boolean): Hole[] => {
+    const out: Hole[] = [];
+    for (let r = 0; r <= BOARD_SIZE - piece.h; r++) {
+      for (let c = 0; c <= BOARD_SIZE - piece.w; c++) if (fits({ piece, r, c }, ok)) out.push({ piece, r, c });
+    }
+    return out;
+  };
+  const claim = (hs: readonly Hole[]) => {
+    for (const p of hs.flatMap(holeCells)) {
+      taken.add(idx(p.r, p.c));
+      for (const [dr, dc] of NEIGHBOURS) if (onBoard(p.r + dr, p.c + dc)) near.add(idx(p.r + dr, p.c + dc));
+    }
+  };
+  const randomSpot = (ok: (i: number) => boolean, extra: (h: Hole) => boolean = () => true): Hole | null => {
+    const options = families
+      .map((fam) => fam.map((piece) => spotsFor(piece, ok).filter(extra)).filter((s) => s.length > 0))
+      .filter((fam) => fam.length > 0);
+    return options.length === 0 ? null : rng.pick(rng.pick(rng.pick(options)));
+  };
+  const groups: Hole[][] = [];
+  for (let g = 0; g < (params.bigGaps ?? 0); g++) {
+    const a = randomSpot((i) => !near.has(i));
+    if (!a) return null;
+    const aCells = new Set(holeCells(a).map((p) => idx(p.r, p.c)));
+    const touches = (h: Hole) =>
+      holeCells(h).some((p) =>
+        NEIGHBOURS.some(([dr, dc]) => onBoard(p.r + dr, p.c + dc) && aCells.has(idx(p.r + dr, p.c + dc))),
+      );
+    const b = randomSpot((i) => !aCells.has(i) && !near.has(i), touches);
+    if (!b) return null;
+    if (SHAPE_KEYS.has(shapeKey([...holeCells(a), ...holeCells(b)]))) return null;
+    groups.push([a, b]);
+    claim([a, b]);
+  }
+  const count = rng.int(params.minHoles, params.maxHoles);
+  for (let k = 0; k < count; k++) {
+    const h = randomSpot((i) => !near.has(i));
+    if (!h) return null;
+    groups.push([h]);
+    claim([h]);
+  }
+  // Every target line needs a hole (so it isn't complete) and a tile (for a goal).
+  for (const row of [true, false]) {
+    for (const line of row ? targets.rows : targets.cols) {
+      let holesIn = 0;
+      for (let j = 0; j < BOARD_SIZE; j++) if (taken.has(row ? idx(line, j) : idx(j, line))) holesIn++;
+      if (holesIn === 0 || holesIn === BOARD_SIZE) return null;
+    }
+  }
+  return groups;
+}
+
+/** Driver seed of calibration run `k` of seed set `set` (0 = A, 1 = B) of a level seeded `seed`. */
+const calSeed = (seed: number, set: number, focus: number, k: number): number =>
+  ((seed ^ (set === 0 ? 0x0ca1a000 : 0x0ca1b000) ^ (focus === 1 ? 0x6eed : 0)) ^ Math.imul(k + 1, 0x85ebca6b)) >>> 0;
+
+/** Half-focused (0.5) and greedy (1) runs of one calibration seed set. */
+interface CalSet {
+  readonly half: readonly PlayRun[];
+  readonly greedy: readonly PlayRun[];
+}
+
+/**
+ * One v4 calibration seed set, or null as soon as the half-focused runs can
+ * no longer meet {@link V4_CALIBRATION}'s slog / swap bars (early exit).
+ */
+function calibrate(
+  start: GameState,
+  gen: GeneratorOptions,
+  seed: number,
+  set: number,
+  minMoves: number,
+): CalSet | null {
+  const C = V4_CALIBRATION;
+  const cap = C.slogP90 + 10;
+  // Greedy runs find the short wins: a probe of them first drops a layout that
+  // beats the floor before the (slower) half-focused runs. Same seeds, so the
+  // order changes only how soon a doomed layout is dropped.
+  const greedy: PlayRun[] = [];
+  const greedyRun = (k: number): boolean => {
+    const run = playRun(start, gen, calSeed(seed, set, 1, k), 1, cap);
+    greedy.push(run);
+    return run.placed >= minMoves;
+  };
+  for (let k = 0; k < GREEDY_PROBE; k++) if (!greedyRun(k)) return null;
+  const half: PlayRun[] = [];
+  let slow = 0;
+  let draggy = 0;
+  let swappy = 0;
+  for (let k = 0; k < C.runs; k++) {
+    const run = playRun(start, gen, calSeed(seed, set, 0.5, k), 0.5, cap);
+    if (run.placed < minMoves) return null;
+    half.push(run);
+    if (run.placed > C.slogMedian) slow++;
+    if (run.placed > C.slogP90) draggy++;
+    if (run.swaps > C.swapP90) swappy++;
+    if (slow > C.runs / 2 || draggy > C.runs / 10 || swappy > C.runs * C.swapOverFrac) return null;
+    // Pre-screen: after the first PRESCREEN runs, drop a layout that is plainly too slow.
+    for (const p of PRESCREEN) {
+      if (k + 1 === p.runs && (slow > p.slow || draggy > p.draggy)) return null;
+    }
+  }
+  for (let k = GREEDY_PROBE; k < C.runs; k++) if (!greedyRun(k)) return null;
+  return { half, greedy };
+}
+
+/**
+ * The final re-check on a THIRD seed set (C): half-focused runs only, against
+ * the SHIPPED guardrails (median <= 20, p90 <= 35, swap p90 <= 2 — i.e. at
+ * most 10% of runs over 2 swaps) less a one-step margin. Sets A and B hold a
+ * layout to stricter bars, but the swap bar (5%) sits where many layouts land,
+ * so a few whose true rate is near 10% got through both; this catches them.
+ * Runs last, so it costs only the layouts that passed everything else.
+ */
+const RECHECK = { runs: 100, median: 19, p90: 34, swapOverFrac: 0.08, cap: 60 } as const;
+
+function recheckBrisk(start: GameState, gen: GeneratorOptions, seed: number): boolean {
+  const C = V4_CALIBRATION;
+  let slow = 0;
+  let draggy = 0;
+  let swappy = 0;
+  for (let k = 0; k < RECHECK.runs; k++) {
+    const run = playRun(start, gen, (seed ^ 0x0ca1c000 ^ Math.imul(k + 1, 0x85ebca6b)) >>> 0, 0.5, RECHECK.cap);
+    if (run.placed > RECHECK.median) slow++;
+    if (run.placed > RECHECK.p90) draggy++;
+    if (run.swaps > C.swapP90) swappy++;
+    if (slow > RECHECK.runs / 2 || draggy > RECHECK.runs / 10 || swappy > RECHECK.runs * RECHECK.swapOverFrac) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** Greedy calibration runs played before the half-focused ones (see {@link calibrate}). */
+const GREEDY_PROBE = 25;
+
+/**
+ * Checkpoints: after the first `runs` half-focused runs, a layout with more
+ * than `slow` runs over the median bar (or `draggy` over the p90 bar) is
+ * plainly too slow and is dropped early instead of after ~50 runs. A layout
+ * whose true median sits exactly AT the bar trips one with under ~1.5% chance.
+ */
+const PRESCREEN = [
+  { runs: 20, slow: 14, draggy: 5 },
+  { runs: 40, slow: 27, draggy: 8 },
+] as const;
+
+/** Whether `par`'s 3-star rates for one seed set sit inside the shrunk v4 bands. */
+function parFits(set: CalSet, par: number): boolean {
+  const C = V4_CALIBRATION;
+  const g = threeStarRate(set.greedy.map((r) => r.placed), par);
+  const h = threeStarRate(set.half.map((r) => r.placed), par);
+  return g >= C.greedyThree[0] && g <= C.greedyThree[1] && h >= C.halfThree[0] && h <= C.halfThree[1];
+}
+
+/** Everything a kept v4 layout carries besides its board. */
+interface V4Accepted {
+  readonly solution: readonly SolverMove[];
+  readonly par: number;
+}
+
+/**
+ * The v4 acceptance pipeline for one candidate start (see {@link V4_CALIBRATION}):
+ *  1. calibration seed set A, then a re-check on set B: slog and swap bars;
+ *  2. a single par (from the pooled spread) inside the star bands on BOTH sets;
+ *  3. true-minimum moves (perfect player within its budget, and every sim
+ *     run) inside `[minMoves, maxMoves]`;
+ *  4. the shortest REPLAYABLE witness (the solver's, else a swap-free sim
+ *     run) becomes the solution, and still earns 3 stars at par;
+ *  5. a last slog / swap re-check on a third seed set C ({@link recheckBrisk}).
+ */
+function acceptV4(
+  start: GameState,
+  gen: GeneratorOptions,
+  targets: ClearedLines,
+  seed: number,
+  minMoves: number,
+  maxMoves: number,
+): V4Accepted | null {
+  const a = calibrate(start, gen, seed, 0, minMoves);
+  if (!a) return null;
+  const b = calibrate(start, gen, seed, 1, minMoves);
+  if (!b) return null;
+  const sims = [a, b].flatMap((x) => [...x.half, ...x.greedy]);
+  const bestSim = Math.min(...sims.map((r) => r.placed));
+  const par = parFromSpread(
+    [...a.greedy, ...b.greedy].map((r) => r.placed),
+    [...a.half, ...b.half].map((r) => r.placed),
+    V4_CALIBRATION.greedyThree,
+    V4_CALIBRATION.halfThree,
+  );
+  if (par === null || !parFits(a, par) || !parFits(b, par)) return null;
+  // The perfect player, only looking for something SHORTER than the sims found.
+  const solved = solveLevel(start, gen, targets, bestSim - 1, V4_CALIBRATION.solverBudget);
+  if (solved && solved.length < minMoves) return null;
+  const witness = sims
+    .filter((r) => r.swaps === 0 && r.placed === r.moves.length)
+    .reduce<PlayRun | null>((w, r) => (w === null || r.placed < w.placed ? r : w), null);
+  const solution = solved ?? witness?.moves ?? null;
+  if (!solution || solution.length > maxMoves) return null;
+  if (solution.length > 2 * par + 2) return null; // perfect play always earns 3 stars
+  if (!recheckBrisk(start, gen, seed)) return null;
+  return { solution: solution.map((m) => ({ ...m })), par };
+}
+
+/** Candidates tried at a RAISED move window before falling back to the base window. */
+const V4_RAISED_CANDIDATES = 2500;
+/** Carving attempts (most are cheap dead ends) per move window. */
+const V4_MAX_CARVES = 2_000_000;
+
+/** v4: generate level `n` (see {@link acceptV4}); falls back to the base move window. */
+function createLevelV4(n: number, stage: number, level: number, params: LevelParams): Level {
+  if (params.bigGap !== (params.bigGaps ?? 0) > 0) throw new Error(`level ${n}: bigGap and bigGaps disagree`);
+  const gen = levelGenOptions(params);
+  const seed = levelSeed(n);
+  const rng = createRng(seed);
+  const families = params.holeFamilies.map((f) => PIECES.filter((p) => familyOf(p) === f));
+  const windows: Array<readonly [number, number]> = [[params.minMoves, params.maxMoves]];
+  if (params.fallbackMoves) windows.push(params.fallbackMoves);
+  for (const [w, [minMoves, maxMoves]] of windows.entries()) {
+    // A raised window gets a smaller budget before falling back to the base one.
+    const budget = w === 0 && windows.length > 1 ? V4_RAISED_CANDIDATES : V4_CALIBRATION.maxCandidates;
+    // `tries` counts carved layouts (each is playtested); carving dead ends are cheap.
+    let carves = 0;
+    for (let tries = 0; tries < budget && carves < V4_MAX_CARVES; ) {
+      const targets = pickTargets(params, rng);
+      for (let a = 0; a < CARVE_ATTEMPTS && tries < budget; a++, carves++) {
+        const groups = tryCarveV4(targets, families, params, rng);
+        if (!groups) continue;
+        tries++;
+        const singles = groups.filter((g) => g.length === 1).map((g) => g[0]!);
+        const holeSet = new Set(groups.flat().flatMap(holeCells).map((p) => idx(p.r, p.c)));
+        const board = fillTiles(targets, holeSet, rng);
+        const drawn = drawTray(board, rng, gen);
+        const scripted = rng.shuffle(singles.slice()).slice(0, params.scripted).map((h) => h.piece);
+        const tray: TraySlot[] = rng.shuffle([...scripted, ...drawn.slice(scripted.length)]);
+        if (tray.length !== TRAY_SIZE) throw new Error('tray size');
+        const start: GameState = { board, tray, score: 0, seed, rngState: rng.getState() };
+        const ok = acceptV4(start, gen, targets, seed, minMoves, maxMoves);
+        if (!ok) continue;
+        assertFreshBoard(n, board);
+        return {
+          levelNumber: n,
+          genVersion: levelGenVersion(n),
+          params,
+          gen,
+          targets,
+          start,
+          solution: ok.solution,
+          par: ok.par,
+        };
+      }
+    }
+  }
+  throw new Error(`level ${n} (stage ${stage} L${level}): no layout met the v4 bands`);
+}
+
 /**
  * Generate level `n`: deterministic in `n`, solvable by construction (its
  * perfect-play solution is found and recorded), and stamped with
@@ -550,6 +875,7 @@ export function createLevel(n: number): Level {
   const rng = createRng(seed);
   const families = params.holeFamilies.map((f) => PIECES.filter((p) => familyOf(p) === f));
   const genVersion = levelGenVersion(n);
+  if (genVersion >= 4) return createLevelV4(n, stage, level, params);
   // v3+ (levels 21 and up): the varied warm-up. Older levels take the v2 path unchanged.
   const variedWarmUp = genVersion >= 3 && level === 1;
 

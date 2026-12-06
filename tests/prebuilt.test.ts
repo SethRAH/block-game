@@ -12,8 +12,14 @@ import { PREBUILT_LEVELS } from '../src/core/prebuilt-format.ts';
 import table from '../src/core/prebuilt-levels.json';
 import { cachedLevel } from './helpers.ts';
 
-/** Regenerating all shipped levels takes several seconds. */
+/** Regenerating levels 1–100 takes several seconds. */
 const REGEN_TIMEOUT_MS = 120_000;
+/**
+ * The last level fully regenerated here. A v4 level (101+) takes ~30 s–2 min
+ * to build, so those are regenerated from a SAMPLE (prebuilt-v4-regen.test.ts)
+ * and checked by the band tests (levels-v4-bands-*.test.ts) instead.
+ */
+const FULL_REGEN_LAST = 100;
 
 describe('pre-generated level table', () => {
   it('is built by the current generator version and ships every level', () => {
@@ -23,14 +29,15 @@ describe('pre-generated level table', () => {
   });
 
   // The staleness guard: if this fails, run `npm run levels` and commit the result.
-  it('matches createLevel exactly for every shipped level, and its perfect solution wins', () => {
-    for (let n = 1; n <= PREBUILT_LEVELS; n++) {
+  it('matches createLevel exactly for every level 1–100, and its perfect solution wins', () => {
+    for (let n = 1; n <= FULL_REGEN_LAST; n++) {
       const level = cachedLevel(n);
       const playable = playableLevel(n);
       expect(playable, `level ${n}`).not.toBeNull();
       expect(playable!.start, `level ${n} start`).toEqual(level.start);
       expect(playable!.gen, `level ${n} gen`).toEqual(level.gen);
       expect(playable!.perfect, `level ${n} perfect`).toBe(level.solution.length);
+      expect(playable!.par, `level ${n} par`).toBe(level.solution.length); // 1–100: par = perfect
 
       let s = playable!.start;
       expect(isLevelComplete(s)).toBe(false);

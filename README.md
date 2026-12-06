@@ -44,8 +44,8 @@ Levels and stages:
   Finishing a stage unlocks a new block **color theme**, which can be picked on
   the map.
 - **Free play** on the map is the endless game, saved separately as before.
-- 100 levels ship, pre-generated at build time (`npm run levels`), so tapping a
-  level is instant.
+- 600 levels ship (levels 101+ are the harder generator v4), pre-generated at
+  build time (`npm run levels`), so tapping a level is instant.
 
 Not built yet: haptics, particles and full sound design. See [`docs/design.md`](docs/design.md).
 
@@ -68,7 +68,7 @@ npm test            # unit tests (Vitest)
 npm run test:watch  # tests in watch mode
 npm run typecheck   # tsc --noEmit
 npm run build       # typecheck + production build to dist/
-npm run levels      # regenerate the shipped level table (after a generator change)
+npm run levels      # regenerate the shipped level table (after a generator change; parallel, hours)
 npm run preview     # serve the production build locally
 ```
 

@@ -18,7 +18,7 @@
  */
 import { BOARD_SIZE } from './constants.ts';
 import type { Board, Piece, TraySlot } from './game.ts';
-import { canPlace, fitsAnywhere } from './grid.ts';
+import { fitsAnywhere } from './grid.ts';
 import { DOT, GOAL, PIECES } from './pieces.ts';
 import type { Rng } from './rng.ts';
 
@@ -54,46 +54,96 @@ export const DEFAULT_GOAL_BIAS = 0;
  * scaled by `generosity` like the rest (generosity 0 stays uniform).
  */
 export function helpfulness(board: Board, piece: Piece, goalBias: number = DEFAULT_GOAL_BIAS): number {
-  // Empty-cell counts per row / column, so each placement is scored without
-  // copying the board; plus which rows / columns hold a goal tile.
+  return helpfulnessOn(boardLines(board), piece, goalBias);
+}
+
+/**
+ * What {@link helpfulness} needs to know about a board, computed once per
+ * board (a draw scores every catalog piece against the same board): empty-cell
+ * counts per row / column, which rows / columns hold a goal tile, and each
+ * row's filled cells as a bitmask (bit c = column c) for a fast fit test.
+ */
+interface BoardLines {
+  readonly rowEmpty: readonly number[];
+  readonly colEmpty: readonly number[];
+  readonly rowGoal: readonly boolean[];
+  readonly colGoal: readonly boolean[];
+  readonly rowBits: readonly number[];
+}
+
+function boardLines(board: Board): BoardLines {
   const rowEmpty = new Array<number>(BOARD_SIZE).fill(0);
   const colEmpty = new Array<number>(BOARD_SIZE).fill(0);
   const rowGoal = new Array<boolean>(BOARD_SIZE).fill(false);
   const colGoal = new Array<boolean>(BOARD_SIZE).fill(false);
+  const rowBits = new Array<number>(BOARD_SIZE).fill(0);
   for (let r = 0; r < BOARD_SIZE; r++) {
     for (let c = 0; c < BOARD_SIZE; c++) {
       const v = board[r * BOARD_SIZE + c];
       if (v === 0) {
         rowEmpty[r]!++;
         colEmpty[c]!++;
-      } else if (v === GOAL) {
-        rowGoal[r] = true;
-        colGoal[c] = true;
+      } else {
+        rowBits[r]! |= 1 << c;
+        if (v === GOAL) {
+          rowGoal[r] = true;
+          colGoal[c] = true;
+        }
       }
     }
   }
-  // How many of the piece's cells sit in each of its rows / columns.
-  const inRow = new Array<number>(piece.h).fill(0);
-  const inCol = new Array<number>(piece.w).fill(0);
-  for (const p of piece.cells) {
-    inRow[p.r]!++;
-    inCol[p.c]!++;
-  }
+  return { rowEmpty, colEmpty, rowGoal, colGoal, rowBits };
+}
 
+/** Per piece: cells per row / column of its box, and each box row's cells as a bitmask. */
+interface PieceLines {
+  readonly inRow: readonly number[];
+  readonly inCol: readonly number[];
+  readonly rowMask: readonly number[];
+}
+const PIECE_LINES = new WeakMap<Piece, PieceLines>();
+
+function pieceLines(piece: Piece): PieceLines {
+  let pl = PIECE_LINES.get(piece);
+  if (!pl) {
+    const inRow = new Array<number>(piece.h).fill(0);
+    const inCol = new Array<number>(piece.w).fill(0);
+    const rowMask = new Array<number>(piece.h).fill(0);
+    for (const p of piece.cells) {
+      inRow[p.r]!++;
+      inCol[p.c]!++;
+      rowMask[p.r]! |= 1 << p.c;
+    }
+    pl = { inRow, inCol, rowMask };
+    PIECE_LINES.set(piece, pl);
+  }
+  return pl;
+}
+
+/** {@link helpfulness} on a board's precomputed {@link BoardLines} (identical result). */
+function helpfulnessOn(b: BoardLines, piece: Piece, goalBias: number): number {
+  const { inRow, inCol, rowMask } = pieceLines(piece);
   let best = -1;
   for (let r = 0; r <= BOARD_SIZE - piece.h; r++) {
     for (let c = 0; c <= BOARD_SIZE - piece.w; c++) {
-      if (!canPlace(board, piece, r, c)) continue;
+      let fits = true;
+      for (let i = 0; i < piece.h; i++) {
+        if ((b.rowBits[r + i]! & (rowMask[i]! << c)) !== 0) {
+          fits = false;
+          break;
+        }
+      }
+      if (!fits) continue;
       let gain = 0;
       for (let i = 0; i < piece.h; i++) {
-        const left = rowEmpty[r + i]! - inRow[i]!;
+        const left = b.rowEmpty[r + i]! - inRow[i]!;
         gain += lineGain(left);
-        if (left === 0 && rowGoal[r + i]) gain += goalBias;
+        if (left === 0 && b.rowGoal[r + i]) gain += goalBias;
       }
       for (let j = 0; j < piece.w; j++) {
-        const left = colEmpty[c + j]! - inCol[j]!;
+        const left = b.colEmpty[c + j]! - inCol[j]!;
         gain += lineGain(left);
-        if (left === 0 && colGoal[c + j]) gain += goalBias;
+        if (left === 0 && b.colGoal[c + j]) gain += goalBias;
       }
       if (gain > best) best = gain;
     }
@@ -112,8 +162,9 @@ function lineGain(emptyAfter: number): number {
 function weightsFor(board: Board, opts: GeneratorOptions): number[] {
   const generosity = opts.generosity ?? DEFAULT_GENEROSITY;
   const goalBias = opts.goalBias ?? DEFAULT_GOAL_BIAS;
+  const lines = boardLines(board);
   return PIECES.map((p) => {
-    const h = helpfulness(board, p, goalBias);
+    const h = helpfulnessOn(lines, p, goalBias);
     return h === 0 ? 1 : 1 + generosity * h;
   });
 }

@@ -13,3 +13,4 @@ A short, dated record of what the team built and why, one entry per milestone.
 
 - [2026-11-27: Block Game prototype, idea to ship](2026-11-27-block-game-prototype.md)
 - [2026-11-27: First playtest](2026-11-27-first-playtest.md)
+- [2026-12-05: Harder levels (generator v4, levels 101–600)](2026-12-05-harder-levels-v4.md)

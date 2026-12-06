@@ -34,6 +34,8 @@ import { cachedLevel, levelHash } from './helpers.ts';
 /** Levels checked structurally (each takes tens of ms to generate). */
 const LEVELS = 60;
 const STAGES = LEVELS / LEVELS_PER_STAGE;
+/** The last stage on the v2/v3 curve; the v4 curve (stage 21 on) is pinned in levels-v4.test.ts. */
+const V3_LAST_STAGE = 20;
 const SLOW = { timeout: 60_000 };
 
 const familyOf = (id: string) => id.replace(/-\d+$/, '');
@@ -140,7 +142,7 @@ describe('levelPosition / levelParams', () => {
   });
 
   it('every stage follows the owner curve: lines, crossing, scripting, the split gap', () => {
-    for (let stage = 1; stage <= 50; stage++) {
+    for (let stage = 1; stage <= V3_LAST_STAGE; stage++) {
       const ps = [1, 2, 3, 4, 5].map((l) => levelParams(stage, l));
       expect(ps.map((p) => p.targetLines)).toEqual([1, 2, 2, 3, 3]);
       expect(ps.map((p) => p.crossLines)).toEqual([0, 0, 1, 1, 1]); // L3+: a row crosses a column
@@ -151,7 +153,7 @@ describe('levelPosition / levelParams', () => {
   });
 
   it('within a stage, move ranges rise strictly and the help (generosity, goal bias) rises too', () => {
-    for (let stage = 1; stage <= 50; stage++) {
+    for (let stage = 1; stage <= V3_LAST_STAGE; stage++) {
       for (let l = 2; l <= LEVELS_PER_STAGE; l++) {
         const a = levelParams(stage, l - 1);
         const b = levelParams(stage, l);
@@ -164,7 +166,7 @@ describe('levelPosition / levelParams', () => {
   });
 
   it('holes are always VARIED shapes (L, T, 2×2 and bars, never just dots and short bars)', () => {
-    for (let stage = 1; stage <= 50; stage++) {
+    for (let stage = 1; stage <= V3_LAST_STAGE; stage++) {
       for (let l = 1; l <= LEVELS_PER_STAGE; l++) {
         const fams = levelParams(stage, l).holeFamilies;
         for (const f of ['L', 'T', 'square', 'line3']) expect(fams).toContain(f);
@@ -174,7 +176,7 @@ describe('levelPosition / levelParams', () => {
   });
 
   it('later stages are a little harder overall (never easier in the same slot)', () => {
-    for (let stage = 2; stage <= 50; stage++) {
+    for (let stage = 2; stage <= V3_LAST_STAGE; stage++) {
       for (let l = 1; l <= LEVELS_PER_STAGE; l++) {
         const a = levelParams(stage - 1, l);
         const b = levelParams(stage, l);
