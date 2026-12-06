@@ -704,6 +704,10 @@ body {
   padding: 10px 8px 12px;
   flex: none;
   background: var(--board-bg);
+  /* Up to ~100 reward themes: show about two and a half rows, scroll the rest. */
+  max-height: 142px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .theme-btn {
