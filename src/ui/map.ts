@@ -126,6 +126,8 @@ export function createMapScreen(o: MapOptions): Screen {
   requestAnimationFrame(() => {
     const target = focus ?? scroll.lastElementChild;
     if (target instanceof HTMLElement) target.scrollIntoView({ block: 'center' });
+    // With many themes the picker scrolls: keep the chosen one in view.
+    app.querySelector<HTMLElement>('.theme-btn.on')?.scrollIntoView({ block: 'nearest' });
   });
 
   return { el: app, destroy(): void {} };
