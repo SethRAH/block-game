@@ -44,8 +44,13 @@ from `ui/` or `pwa/`. After changing level generation (and bumping
 `LEVEL_GEN_VERSION`), run `npm run levels` and commit the regenerated table;
 `tests/prebuilt.test.ts` fails until you do. A bump can be scoped to later
 levels (`LEVEL_GEN_HISTORY` / `levelGenVersion` in `game.ts`; gate the new
-behaviour on `levelGenVersion(n)`): levels 1–20 are frozen at v2 and their
-golden snapshots must not change.
+behaviour on `levelGenVersion(n)`): levels 1–20 are frozen at v2, 21–100 at
+v3 (101+ are v4), and their golden snapshots must not change. A v4 level takes
+~10 s–3 min to build (it is playtested hundreds of times), so `npm run levels`
+runs on worker threads (~2.5–3 h for all 600 on 15 cores; `LEVEL_CACHE=<file>`
+makes an interrupted build resume). CI fully regenerates only levels 1–100 and
+a sample of v4 levels; the v4 band tests (`tests/levels-v4-bands-*.test.ts`)
+replay every shipped v4 level on fresh seeds.
 
 Why: the design doc (`docs/design.md`) makes three promises that are only enforceable if the logic is
 isolated and tested (see `tests/invariants.test.ts`):

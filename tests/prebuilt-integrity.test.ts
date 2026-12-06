@@ -9,7 +9,8 @@
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { GOAL, LEVEL_GEN_VERSION, LEVELS_PER_STAGE, PALETTE_SIZE, pieceById } from '../src/core/index.ts';
+import { GOAL, LEVEL_GEN_VERSION, levelGenVersion, LEVELS_PER_STAGE, PALETTE_SIZE, pieceById } from '../src/core/index.ts';
+import { findFullLines } from '../src/core/grid.ts';
 import { PREBUILT_LEVELS, prebuiltEntry, type PrebuiltTable } from '../src/core/prebuilt-format.ts';
 
 const TABLE_PATH = 'src/core/prebuilt-levels.json';
@@ -38,7 +39,15 @@ describe('committed prebuilt-levels.json', () => {
 
     committed.levels.forEach((e, i) => {
       const n = i + 1;
-      expect(Object.keys(e), `level ${n}`).toEqual(['board', 'tray', 'rngState', 'perfect']);
+      // Levels 1–100 (gen v2/v3) carry no par (their par is `perfect`); v4 levels store one.
+      const keys = levelGenVersion(n) >= 4 ? ['board', 'tray', 'rngState', 'perfect', 'par'] : ['board', 'tray', 'rngState', 'perfect'];
+      expect(Object.keys(e), `level ${n}`).toEqual(keys);
+      if (e.par !== undefined) {
+        expect(Number.isInteger(e.par) && e.par >= 1, `level ${n} par`).toBe(true);
+        expect(e.perfect, `level ${n}: perfect play earns 3 stars at par`).toBeLessThanOrEqual(2 * e.par + 2);
+      }
+      const full = findFullLines(e.board);
+      expect(full.rows.length + full.cols.length, `level ${n} starts with a complete line`).toBe(0);
       expect(e.board, `level ${n} board`).toHaveLength(64);
       for (const v of e.board) expect(Number.isInteger(v) && v >= 0 && v <= GOAL, `level ${n} cell ${v}`).toBe(true);
       expect(e.board.filter((v) => v === GOAL).length, `level ${n} goals`).toBeGreaterThan(0);

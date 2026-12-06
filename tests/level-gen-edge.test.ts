@@ -215,15 +215,19 @@ describe('level reproducibility', () => {
     expect(seen.size).toBe(20_000);
   });
 
-  it('very large level numbers still generate valid, fresh, deterministic levels', () => {
+  it('very large level numbers still have a valid position, curve, seed and version', () => {
+    // (Generating one is a v4 build — minutes — so the sampled v4 regenerate in
+    // prebuilt-v4-regen.test.ts covers generation; here only the cheap inputs.)
     for (const n of [1_000, 9_999, 54_321, 100_000, 1_000_003, 2 ** 31 - 1]) {
-      const level = cachedLevel(n);
-      expect(level).toEqual(createLevel(n));
-      expect(level.start.board.includes(GOAL)).toBe(true);
-      expect(isLevelComplete(level.start)).toBe(false);
-      expect(isLevelComplete(playSolution(level, level.start))).toBe(true);
+      const { stage, level } = levelPosition(n);
+      expect((stage - 1) * LEVELS_PER_STAGE + level).toBe(n);
+      const p = levelParams(stage, level);
+      expect(p.minMoves).toBeLessThanOrEqual(p.maxMoves);
+      expect(p.bigGap).toBe((p.bigGaps ?? 0) > 0);
+      expect(Number.isInteger(levelSeed(n)) && levelSeed(n) >= 0).toBe(true);
+      expect(levelGenVersion(n)).toBe(LEVEL_GEN_VERSION);
     }
-  }, SIM_TIMEOUT_MS);
+  });
 
   it('same level + same script (placements, swaps, undos) replays identically, through save/reload', () => {
     for (let n = 1; n <= 20; n++) {
@@ -285,6 +289,7 @@ describe('level reproducibility', () => {
 const AGGREGATE_GOLDEN: Readonly<Record<number, string>> = {
   2: 'f95e7479',
   3: '0d232af4', // v3 changed only the L1 of stages 5+ (and the version stamp of 21+)
+  4: '0d232af4', // v4 changes only levels 101+: 1–60 are byte-identical to v3
 };
 
 function aggregateHash(): string {
@@ -341,16 +346,20 @@ describe('golden-snapshot stability', () => {
     }
   });
 
-  it('every level is stamped with its levelGenVersion (the newest one from level 21 on)', () => {
-    for (const n of [1, 20]) expect(cachedLevel(n).genVersion).toBe(levelGenVersion(n));
-    for (const n of [21, 30, 31, 300, 12_345]) expect(cachedLevel(n).genVersion).toBe(LEVEL_GEN_VERSION);
+  it('every level is stamped with its levelGenVersion (v2 to 20, v3 to 100, the newest from 101)', () => {
+    for (const n of [1, 20]) expect(cachedLevel(n).genVersion).toBe(2);
+    for (const n of [21, 30, 31, 100]) expect(cachedLevel(n).genVersion).toBe(3);
+    for (const n of [1, 20, 21, 31, 100]) expect(cachedLevel(n).genVersion).toBe(levelGenVersion(n));
+    // (A v4 level is slow to build; its stamp is checked in the v4 band tests.)
+    for (const n of [101, 300, 12_345]) expect(levelGenVersion(n)).toBe(LEVEL_GEN_VERSION);
   }, SIM_TIMEOUT_MS);
 });
 
 // ── levelParams monotonicity ───────────────────────────────────────────────
 
 describe('levelParams: ramps within a stage, resets across stages', () => {
-  const STAGES = 200;
+  // The v2/v3 curve (stages 1–20); the v4 curve (21+) is pinned in levels-v4.test.ts.
+  const STAGES = 20;
 
   it('within a stage the hole-piece families only grow (each tier is a superset of the last)', () => {
     for (let stage = 1; stage <= STAGES; stage++) {

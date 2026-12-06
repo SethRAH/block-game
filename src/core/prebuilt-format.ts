@@ -10,8 +10,11 @@
  */
 import { createLevel } from './levels.ts';
 
-/** How many levels ship (20 stages of 5). */
-export const PREBUILT_LEVELS = 100;
+/**
+ * How many levels ship (whole stages of 5): 1–100 from gen v2/v3, then the
+ * 500 v4 levels (101–600, stages 21–120).
+ */
+export const PREBUILT_LEVELS = 600;
 
 /** One level's starting position. Seed and score are derived, not stored. */
 export interface PrebuiltEntry {
@@ -21,8 +24,13 @@ export interface PrebuiltEntry {
   readonly tray: readonly (string | null)[];
   /** The RNG state after generation, so refills match `createLevel` exactly. */
   readonly rngState: number;
-  /** Placements the perfect player needs (the star yardstick). */
+  /** Placements the perfect player needs (v4: min of solver and calibration sims). */
   readonly perfect: number;
+  /**
+   * v4 levels (101+) only: the star par picked from the sim spread. Absent on
+   * levels 1–100 (their par is `perfect`), so their entries stay byte-identical.
+   */
+  readonly par?: number;
 }
 
 export interface PrebuiltTable {
@@ -38,5 +46,7 @@ export function prebuiltEntry(n: number): PrebuiltEntry {
     tray: level.start.tray.map((p) => p?.id ?? null),
     rngState: level.start.rngState,
     perfect: level.solution.length,
+    // v4 only: older entries carry no par, so they stay byte-identical.
+    ...(level.par === undefined ? {} : { par: level.par }),
   };
 }

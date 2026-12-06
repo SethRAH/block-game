@@ -131,7 +131,7 @@ export function mount(root: HTMLElement): void {
       save: (history) => saveLevel({ ...ls, history }),
       onMap: showMap,
       onWin: (history) => {
-        const outcome = recordWin(data, n, starsFor(placementsIn(history), level.perfect));
+        const outcome = recordWin(data, n, starsFor(placementsIn(history), level.par));
         data = outcome.data;
         writeSave(data);
         clearLevel();
