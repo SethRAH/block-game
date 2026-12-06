@@ -25,7 +25,16 @@ import {
 } from '../src/core/index.ts';
 import { DEFAULT_SAVE, parseSaveData, totalStars, type SaveData } from '../src/pwa/storage.ts';
 import { nodeState, recordWin, visibleStages } from '../src/ui/progress.ts';
-import { availableThemes, CLASSIC, resolveTheme, REWARD_THEMES, rewardForStage } from '../src/ui/themes.ts';
+import {
+  availableThemes,
+  CLASSIC,
+  FIRST_GENERATED_STAGE,
+  LAST_STAGE,
+  resolveTheme,
+  REWARD_THEMES,
+  rewardForStage,
+  stageTheme,
+} from '../src/ui/themes.ts';
 import { act, cachedLevel, chooseAction } from './helpers.ts';
 
 describe('starsFor: thresholds and monotonicity', () => {
@@ -195,12 +204,17 @@ describe('a whole campaign, in order, then replayed', () => {
     }
 
     // Assert: the end state
-    expect(granted).toEqual(REWARD_THEMES.map((t) => t.id));
-    expect(availableThemes(data.unlocked)).toEqual([CLASSIC, ...REWARD_THEMES]);
-    for (const t of REWARD_THEMES) expect(resolveTheme(t.id, data.unlocked)).toBe(t);
+    // Stages 1–7: the hand-picked themes; 8–20: none; 21 on: one generated theme each.
+    const stageThemes = Array.from({ length: LAST_STAGE - FIRST_GENERATED_STAGE + 1 }, (_, i) =>
+      stageTheme(FIRST_GENERATED_STAGE + i)!,
+    );
+    expect(stageThemes.length).toBeGreaterThan(0);
+    expect(granted).toEqual([...REWARD_THEMES, ...stageThemes].map((t) => t.id));
+    expect(availableThemes(data.unlocked)).toEqual([CLASSIC, ...REWARD_THEMES, ...stageThemes]);
+    for (const t of [...REWARD_THEMES, ...stageThemes]) expect(resolveTheme(t.id, data.unlocked)).toBe(t);
     expect(visibleStages(data, count)).toBe(count / LEVELS_PER_STAGE);
     expect(parseSaveData(JSON.parse(JSON.stringify(data)))).toEqual(data);
-  });
+  }, 30_000); // a whole 600-level campaign: ~1 s alone, slower under full-suite load
 
   it('replaying every level in any order never re-grants, re-locks, or lowers a best', () => {
     // Arrange: a finished campaign.

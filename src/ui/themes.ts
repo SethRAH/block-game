@@ -6,9 +6,16 @@
  * custom properties that style.css reads). Stored indices never change, so
  * switching themes needs no save migration.
  *
+ * Stages 1–7 unlock the hand-picked {@link REWARD_THEMES}; stages 8–20 have no
+ * reward; every stage from {@link FIRST_GENERATED_STAGE} on unlocks its own
+ * GENERATED theme ({@link stageTheme}, see `palette.ts`): deterministic per
+ * stage number, readable on the dark board, and distinct from its neighbours.
+ * The GOAL tile (index PALETTE_SIZE + 1) is never themed.
+ *
  * The catalog is pure data; only {@link applyTheme} touches the DOM.
  */
-import { PALETTE_SIZE } from '../core/index.ts';
+import { LEVEL_COUNT, LEVELS_PER_STAGE, PALETTE_SIZE } from '../core/index.ts';
+import { stagePaletteSeries } from './palette.ts';
 
 export interface Theme {
   /** Reward id, as recorded in `SaveData.unlocked` (the classic one is free). */
@@ -37,20 +44,72 @@ export const REWARD_THEMES: readonly Theme[] = [
   { id: 'theme:fruit', name: 'Fruit', colors: ['#fde047', '#f87171', '#fb923c', '#a3e635', '#c084fc', '#f472b6', '#4ade80', '#fca5a5'] },
 ];
 
+/** The hand-picked themes: classic plus the stage 1–7 rewards. */
 export const THEMES: readonly Theme[] = [CLASSIC, ...REWARD_THEMES];
 
-export function themeById(id: string | null): Theme | undefined {
-  return THEMES.find((t) => t.id === id);
+/** The first stage whose reward is a generated theme (levels 101+). */
+export const FIRST_GENERATED_STAGE = 21;
+/** The last stage that ships (and so the last generated theme). */
+export const LAST_STAGE = Math.floor(LEVEL_COUNT / LEVELS_PER_STAGE);
+
+/** The stable reward id of stage `stage`'s generated theme. */
+export const stageThemeId = (stage: number): string => `theme:stage-${stage}`;
+const STAGE_ID_RE = /^theme:stage-([1-9]\d{0,5})$/;
+
+const stagePalette = stagePaletteSeries(
+  FIRST_GENERATED_STAGE,
+  THEMES.map((t) => t.colors),
+  PALETTE_SIZE,
+);
+const stageThemes = new Map<number, Theme>();
+
+/**
+ * Stage `stage`'s generated theme (stages {@link FIRST_GENERATED_STAGE} to
+ * {@link LAST_STAGE}), else `null`. Built lazily — the first call for a stage
+ * builds every generated palette before it — and always the same object.
+ */
+export function stageTheme(stage: number): Theme | null {
+  if (!Number.isInteger(stage) || stage < FIRST_GENERATED_STAGE || stage > LAST_STAGE) return null;
+  let t = stageThemes.get(stage);
+  if (!t) {
+    t = { id: stageThemeId(stage), name: `Stage ${stage} colors`, colors: stagePalette(stage) };
+    stageThemes.set(stage, t);
+  }
+  return t;
 }
 
-/** The theme finishing stage `stage` unlocks, or `null` once they run out. */
+/** The stage a generated theme's id belongs to, or `null` if it is not one. */
+function stageOfId(id: string | null): number | null {
+  const m = id === null ? null : STAGE_ID_RE.exec(id);
+  return m && stageTheme(Number(m[1])) ? Number(m[1]) : null;
+}
+
+export function themeById(id: string | null): Theme | undefined {
+  const stage = stageOfId(id);
+  return stage !== null ? (stageTheme(stage) ?? undefined) : THEMES.find((t) => t.id === id);
+}
+
+/**
+ * The theme finishing stage `stage` unlocks: hand-picked for stages 1–7, none
+ * for 8–20, a generated one for 21 up to the last shipped stage.
+ */
 export function rewardForStage(stage: number): Theme | null {
+  if (stage >= FIRST_GENERATED_STAGE) return stageTheme(stage);
   return REWARD_THEMES[stage - 1] ?? null;
 }
 
-/** Themes the player may pick: classic plus every unlocked reward theme. */
+/**
+ * Themes the player may pick, in unlock order: classic, every unlocked
+ * hand-picked theme, then every unlocked generated theme by stage. Ids that
+ * are not themes (or not shipped stages) are ignored.
+ */
 export function availableThemes(unlocked: readonly string[]): Theme[] {
-  return THEMES.filter((t) => t === CLASSIC || unlocked.includes(t.id));
+  const handPicked = THEMES.filter((t) => t === CLASSIC || unlocked.includes(t.id));
+  const stages = unlocked
+    .map(stageOfId)
+    .filter((s): s is number => s !== null)
+    .sort((a, b) => a - b);
+  return [...handPicked, ...stages.map((s) => stageTheme(s)!)];
 }
 
 /** The theme to show: the chosen one if it is available, else classic. */

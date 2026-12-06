@@ -42,7 +42,7 @@ Levels and stages:
   **Restart** (with a confirm) starts the level over.
 - Winning earns 1–3 stars (3 for about twice the perfect-play moves or fewer).
   Finishing a stage unlocks a new block **color theme**, which can be picked on
-  the map.
+  the map (hand-picked for stages 1–7, generated per stage from stage 21 on).
 - **Free play** on the map is the endless game, saved separately as before.
 - 600 levels ship (levels 101+ are the harder generator v4), pre-generated at
   build time (`npm run levels`), so tapping a level is instant.
